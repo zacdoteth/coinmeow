@@ -24,9 +24,9 @@ var ACCOUNT = (function () {
     if (!sdk) sdk = import('/account-sdk.js').then(m => m.connect(id)).catch(err => { sdk = null; throw err; });
     return sdk;
   }
-  async function game(auth, input) {
+  async function game(auth, current, input) {
     const token = await auth.token();
-    if (!token) throw new Error('signin');
+    if (!current() || !token) throw new Error('signin');
     const r = await fetch('/api/game', {
       method: input ? 'PUT' : 'GET', cache: 'no-store', redirect: 'error',
       signal: AbortSignal.timeout(17000),
@@ -45,30 +45,144 @@ var ACCOUNT = (function () {
   };
   const names = { google: 'Google', twitter: 'X', email: 'Email' };
 
+  // Only the provider marker survives a reload. Keep the display fields in
+  // memory and never use a linked email or wallet as a public name.
+  const listeners = new Set();
+  let version = 0, member = null, available = false, checking;
+  function marker() {
+    try {
+      const value = localStorage.getItem(session);
+      if (Object.hasOwn(names, value)) return value;
+    } catch { /* no storage */ }
+    return null;
+  }
+  function notify(reset = false) {
+    for (const fn of listeners) fn(member, reset);
+  }
+  function onChange(fn) {
+    listeners.add(fn);
+    fn(member);
+  }
+  function identify(provider, user) {
+    const links = user?.linked_accounts;
+    const link = provider !== 'email' && Array.isArray(links) && links.find(a => a?.type === provider + '_oauth');
+    let name = 'You', photo = '';
+    if (provider === 'twitter' && typeof link?.username === 'string' && /^\w{1,15}$/.test(link.username)) {
+      name = '@' + link.username;
+    } else if (provider === 'google' && typeof link?.name === 'string' && !link.name.includes('@')) {
+      name = link.name.trim().slice(0, 80) || name;
+    }
+    if (typeof link?.profile_picture_url === 'string') {
+      try {
+        const url = new URL(link.profile_picture_url);
+        if (!url.username && !url.password &&
+            ['https://pbs.twimg.com', 'https://lh3.googleusercontent.com'].includes(url.origin) &&
+            url.protocol === 'https:') photo = url.href;
+      } catch { /* use the cat */ }
+    }
+    member = { provider, name, photo, via: 'Signed in via ' + names[provider] };
+    notify();
+  }
+  function avatar() {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.className = 'ac-avatar';
+    img.referrerPolicy = 'no-referrer';
+    img.draggable = false;
+    const cat = () => { img.onerror = null; img.src = 'toys/cat.png'; };
+    if (member?.photo) { img.onerror = cat; img.src = member.photo; }
+    else cat();
+    return img;
+  }
+  function profile(host) {
+    const text = document.createElement('span'), name = document.createElement('b'), via = document.createElement('small');
+    name.textContent = member?.name || 'Guest';
+    name.dir = 'auto';
+    via.textContent = member?.via || 'No sign-in needed';
+    text.append(name, via);
+    host.classList.toggle('ac-member', !!member);
+    host.replaceChildren(avatar(), text);
+  }
+  function clear(message = 'Session ended. Sign in again.') {
+    version++;
+    checking = null;
+    member = null;
+    try { localStorage.removeItem(session); } catch { /* no storage */ }
+    notify(message);
+  }
+  async function resume() {
+    const provider = marker(), id = version;
+    if (!provider || callback || checking) return;
+    const current = () => id === version && marker() === provider;
+    checking = true;
+    try {
+      const flags = await methods();
+      if (!flags || !current()) return;
+      const auth = await client(flags.appId);
+      const token = await auth.token();
+      if (!current()) return;
+      if (!token) { clear(); return; }
+      if (member) return;
+      identify(provider);
+      const result = await auth.user();
+      if (!current()) return;
+      const valid = await auth.token();
+      if (!current()) return;
+      if (!valid) clear();
+      else identify(provider, result?.user);
+    } catch { /* a profile is optional, even when the game is available */ }
+    finally { if (current()) checking = false; }
+  }
+  function init() {
+    methods().then(flags => { available = !!flags; notify(); });
+    resume();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
+    window.addEventListener('storage', e => {
+      if (e.storageArea !== localStorage || (e.key !== session && e.key !== null)) return;
+      version++;
+      checking = sdk = member = null;
+      notify('Session changed in another tab.');
+      resume();
+    });
+  }
+
   // Each opening owns its handlers. An old network response can neither
   // replace a file preview nor start a redirect after a player has left.
-  async function mount(host, api, active) {
+  async function mount(host, api, open) {
+    let id = version;
+    const active = () => open() && id === version;
+    // Keep the file controls folded while a returning player waits for
+    // the provider list, especially on the first frame after OAuth.
+    const expectAccount = api && (available || callback || marker());
+    if (expectAccount) api.showAccount();
     const flags = await methods();
     if (!active()) return;
-    if (!flags && !callback) return;
-    const sheet = host.closest('.passport');
+    // Welcome embeds only the sign-in controls. Existing accounts and
+    // OAuth callbacks use the save sheet, with its full review controls.
+    const inline = !api;
+    if (inline && (!flags || callback || member || marker())) return;
+    if (!flags && !callback && !expectAccount) return;
     host.hidden = false;
-    sheet.classList.add('with-cloud');
-    sheet.querySelector('.rp-note').textContent = 'Or use a file';
-    sheet.querySelector('.rp-main').textContent = 'Save file';
-    sheet.querySelector('.rp-alt').textContent = 'Open file';
+    host.removeAttribute('aria-busy');
+    const sheet = host.closest('.passport');
+    if (sheet) api.showAccount();
     const line = document.createElement('div'), actions = document.createElement('div');
     line.className = 'ac-status';
     line.setAttribute('role', 'status');
     actions.className = 'ac-keys';
-    host.replaceChildren(line, actions);
-    let provider, auth, busy = false;
-    try { provider = localStorage.getItem(session); } catch { /* file backup remains available */ }
+    const identity = document.createElement('div');
+    identity.className = 'ac-profile';
+    host.replaceChildren(identity, line, actions);
+    let auth, busy = false;
+    identity.hidden = !member;
+    if (member) profile(identity);
 
     function row(message) {
       line.textContent = message;
       actions.replaceChildren();
-      sheet.querySelector('.rp-copy').textContent = api.saved() ? 'Game progress only · Wallet data stays here' : 'Local save unavailable';
+      api?.tools.querySelector('.ac-out')?.remove();
+      if (sheet) sheet.querySelector('.rp-copy').textContent = !api.saved() ? 'Local save unavailable' :
+        member ? 'Game progress only · Wallet data stays here' : 'Guests can play on this device. Wallet data stays here.';
     }
     function key(kind, content, run, label) {
       const b = document.createElement('button');
@@ -77,7 +191,7 @@ var ACCOUNT = (function () {
       if (label) b.setAttribute('aria-label', label);
       b.innerHTML = content;
       b.onclick = () => { if (!busy && active()) run(); };
-      actions.appendChild(b);
+      (kind === 'out' ? api.tools : actions).appendChild(b);
       return b;
     }
     async function task(text, fn, onError) {
@@ -85,17 +199,19 @@ var ACCOUNT = (function () {
       busy = true;
       line.textContent = text;
       actions.inert = true;
+      if (api) api.tools.inert = true;
       host.setAttribute('aria-busy', 'true');
       try { await fn(); } catch (e) {
         if (active()) onError(e);
       } finally {
         busy = false;
         actions.inert = false;
+        if (api && active()) api.tools.inert = false;
         host.removeAttribute('aria-busy');
       }
     }
     function providers(message) {
-      row(message || 'Sign in to save across devices');
+      row(message || (inline ? 'Sign in to save' : 'Sign in to save across devices'));
       for (const k of Object.keys(icons)) if (flags[k]) {
         key(k, icons[k], () => k === 'email' ? emailForm() : social(k), 'Continue with ' + names[k]);
       }
@@ -131,23 +247,27 @@ var ACCOUNT = (function () {
             if (active()) emailForm(input);
             return;
           }
-          await auth.verify(address, input);
-          signedIn('email');
+          signedIn('email', await auth.verify(address, input));
         }, () => emailForm(address, address ? 'Check the code or go back to resend.' : 'Couldn’t send a code. Try again later.'));
       });
       field.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit.click(); } };
       requestAnimationFrame(() => { if (active()) field.focus({ preventScroll: true }); });
     }
-    function signedIn(name) {
-      provider = name;
+    function signedIn(name, result) {
+      if (id !== version) return;
+      id = ++version;
+      checking = false;
       try { localStorage.setItem(session, name); } catch { /* the SDK will report a missing token */ }
-      if (active()) setTimeout(read, 0);
+      identify(name, result?.user);
+      if (active()) {
+        if (inline) PASSPORT.open();
+        else setTimeout(read, 0);
+      }
     }
     function logout() {
       task('Signing out…', async () => {
         await auth.end();
-        localStorage.removeItem(session);
-        if (active()) providers('Signed out · Your game stays on this device');
+        if (id === version) clear('Signed out · Your game stays on this device');
       }, () => retry('Sign-out incomplete. Try again.'));
     }
     function retry(text) {
@@ -156,9 +276,9 @@ var ACCOUNT = (function () {
       if (auth) key('out', 'Sign out', logout);
     }
     function problem(e) {
+      api.checked(undefined);
       if (e.message === 'signin') {
-        try { localStorage.removeItem(session); } catch { /* no storage */ }
-        providers('Session ended. Sign in again.');
+        clear();
       } else if (e.message === 'full') retry('Account storage is full. Save a file below.');
       else if (e.message === 'conflict') retry('Another save was found. Check it before saving.');
       else retry('Cloud unavailable. Your local game is unchanged.');
@@ -166,8 +286,10 @@ var ACCOUNT = (function () {
     function read() {
       task('Checking your save…', async () => {
         auth = await client(flags.appId);
-        const cloud = await game(auth);
-        if (active()) show(cloud);
+        const cloud = await game(auth, active);
+        if (!active()) return;
+        if (!member && marker()) identify(marker());
+        show(cloud);
       }, problem);
     }
     function show(cloud, justSaved) {
@@ -177,25 +299,28 @@ var ACCOUNT = (function () {
         try { same = api.plan(remote).same; restore = !same; } catch { /* the local device may be ahead */ }
       }
       const canSave = api.continues(remote, local);
-      const status = justSaved ? 'Saved to your account' : same ? 'Game saved' :
+      const status = justSaved && same ? 'Saved to your account' : same ? 'Game saved' :
         restore ? remote.hearts.toLocaleString() + ' ♥ in your account' :
         canSave ? 'Back up your progress' : 'Different progress here. Both saves are safe.';
-      row((names[provider] || 'Account') + ' · ' + status);
-      if (same || justSaved) {
+      api.checked(remote);
+      row(status);
+      if (same) {
         const stamp = new Date(cloud.at).toLocaleString(undefined, { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' });
-        key('refresh', '✓ ' + stamp, read, 'Check latest save');
+        line.textContent = '✓ ' + status + ' · ' + stamp;
+        key('done', 'Done', api.done);
       } else if (restore) {
         key('save', 'Review restore', () => api.preview(remote));
       } else if (canSave) {
         key('save', 'Save to account', () => task('Saving your game…', async () => {
           const file = api.snapshot();
-          const updated = await game(auth, { file, revision: cloud.revision });
+          const updated = await game(auth, active, { file, revision: cloud.revision });
           if (active()) show(updated, true);
         }, problem));
       } else key('refresh', 'Check again', read);
       key('out', 'Sign out', logout);
     }
 
+    if (inline) { providers(); return; }
     if (!flags) { row('Sign-in unavailable. Reopen Game backup to retry.'); return; }
     if (callback) {
       const attempt = callback;
@@ -205,30 +330,13 @@ var ACCOUNT = (function () {
         sessionStorage.removeItem(pending);
         if (!['google','twitter'].includes(name) || !attempt.code || !attempt.state) throw new Error();
         auth = await client(flags.appId);
-        await auth.finish(attempt.code, attempt.state);
-        signedIn(name);
+        signedIn(name, await auth.finish(attempt.code, attempt.state));
       }, () => providers('Sign-in didn’t finish. Try again.'));
-    } else if (provider) read();
-    else providers();
+    } else if (marker() || member) read();
+    else providers(api.notice);
   }
-  async function shortcut(button) {
-    const flags = await methods();
-    if (!button.isConnected) return;
-    if (!flags) { button.classList.remove('ac-jump'); button.textContent = 'Game backup'; return; }
-    let signed = false;
-    try { signed = !!localStorage.getItem(session); } catch {}
-    button.classList.add('ac-jump');
-    button.textContent = signed ? 'My saves' : 'Sign in & save';
-    const badges = document.createElement('span');
-    badges.setAttribute('aria-hidden', 'true');
-    for (const k of ['google', 'twitter', 'email']) {
-      if (!flags[k] || badges.children.length >= 2) continue;
-      const logo = document.createElement('i');
-      logo.className = 'ac-' + k;
-      logo.innerHTML = icons[k];
-      badges.appendChild(logo);
-    }
-    button.prepend(badges);
+  function welcome(host, open) {
+    return mount(host, null, open);
   }
-  return { mount, shortcut };
+  return { init, resume, onChange, profile, avatar, mount, welcome, get available() { return available; } };
 })();

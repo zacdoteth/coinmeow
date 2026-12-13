@@ -1,10 +1,11 @@
-// Loaded only when a player asks to sign in. No wallet creation or transaction code runs.
+// Loaded for sign-in or a returning session. No wallet creation or transaction code runs.
 import Privy, { LocalStorage } from '@privy-io/js-sdk-core';
 
 export async function connect(appId) {
   const privy = new Privy({ appId, storage: new LocalStorage() });
   await privy.initialize();
   return {
+    user: () => privy.user.get(),
     token: () => privy.getAccessToken(),
     async start(provider) {
       const { url } = await privy.auth.oauth.generateURL(provider, location.origin + '/');

@@ -151,6 +151,17 @@ var PASSPORT = (function() {
       return false;
     }
   }
+  let remote;
+  function backupLabel() {
+    if (remote === void 0) return "Check account save";
+    if (remote) {
+      try {
+        return plan(remote).same ? "Saved to account" : "Review account save";
+      } catch {
+      }
+    }
+    return "Save to account";
+  }
   function mount() {
     const glass = document.getElementById("glass");
     if (!glass || !window.__APP || !window.KOYOMI || GLASS.BENCH) return;
@@ -161,23 +172,36 @@ var PASSPORT = (function() {
     button.onclick = () => open();
     button.hidden = true;
     glass.append(button);
+    let signed = false;
     function update() {
+      const offer = window.ACCOUNT?.available && !signed;
       const ok = saved(), label = ok ? "On this device" : "Not saved";
       button.hidden = false;
-      button.firstChild.textContent = ok ? "Save game" : label;
+      button.classList.toggle("rp-first", ok && !signed && !window.__APP.hearts.n);
+      button.firstChild.textContent = !ok ? label : offer ? "Sign in" : "Save game";
+      button.lastChild.style.display = ok && offer ? "none" : "";
       button.classList.toggle("rp-wide-count", window.__APP.hearts.n >= 1e3);
-      button.setAttribute("aria-label", "Save game. " + label + ". Back up or restore");
+      button.setAttribute("aria-label", button.firstChild.textContent + ". " + label + ". Back up or restore");
       button.classList.toggle("rp-warning", !ok);
       const row = document.querySelector(".room-carry");
       if (row) {
-        row.querySelector("small").textContent = ok ? "On this device" : "Not saved · Back up now";
+        row.querySelector("small").textContent = !ok ? "Not saved · Back up now" : signed ? backupLabel() : offer ? "Sign in or use a file" : "On this device";
         row.classList.toggle("rp-warning", !ok);
       }
+    }
+    if (window.ACCOUNT) {
+      ACCOUNT.onChange((member, reset) => {
+        signed = !!member;
+        if (reset) remote = void 0;
+        update();
+      });
+      ACCOUNT.init();
     }
     Promise.resolve(window.__APP.withHearts(update)).catch(update);
     if (GLASS.hearts.el) new MutationObserver(update).observe(GLASS.hearts.el, { attributeFilter: ["aria-label"] });
     KOYOMI.onBadge(update);
     GLASS.onSheet((name) => {
+      if (name === "you") window.ACCOUNT?.resume();
       if (!name || name === "you") update();
     });
     window.addEventListener("storage", (e) => {
@@ -192,9 +216,9 @@ var PASSPORT = (function() {
     sheet.open();
   }
   function build() {
-    const s = GLASS.sheet("passport", "Game backup", { fit: true });
+    const s = GLASS.sheet("passport", "Game backup");
     s.el.classList.add("passport");
-    s.head.insertAdjacentHTML("beforeend", '<button class="rp-back k-press" type="button">Wallet</button>');
+    s.head.insertAdjacentHTML("beforeend", '<button class="rp-back k-press" type="button">You</button>');
     s.body.innerHTML = `
       <div class="rp-heading"><img class="rp-parcel" src="toys/bundle-sky@3x.png" alt="">
       <h2 tabindex="-1"></h2></div>
@@ -204,13 +228,31 @@ var PASSPORT = (function() {
       <p class="rp-note" role="status"></p>
       <input type="file" hidden accept=".json,application/json" aria-label="CoinMeow game backup (.json)">`;
     s.foot.hidden = false;
-    s.foot.innerHTML = `<div class="rp-actions">
+    s.foot.innerHTML = `<div class="rp-tools" hidden>
+        <button type="button" class="rp-files k-press" aria-controls="rp-actions" aria-expanded="false">Use a file</button>
+      </div>
+      <div class="rp-actions" id="rp-actions">
         <button type="button" class="rp-main k-press"></button>
         <button type="button" class="rp-alt k-press"></button>
       </div>`;
     const find = (q) => s.el.querySelector(q);
     const title = find("h2"), note = find(".rp-note"), stats = find(".rp-stats");
     const main = find(".rp-main"), alt = find(".rp-alt"), picker = find("input"), host = find(".ac-cloud");
+    const tools = find(".rp-tools"), files = find(".rp-files"), actions = find(".rp-actions");
+    function expandFiles(show) {
+      files.setAttribute("aria-expanded", String(show));
+      actions.hidden = !show;
+    }
+    files.onclick = () => expandFiles(actions.hidden);
+    function showAccount() {
+      if (s.el.classList.contains("with-cloud")) return;
+      s.el.classList.add("with-cloud");
+      note.textContent = "";
+      main.textContent = "Save file";
+      alt.textContent = "Open file";
+      tools.hidden = false;
+      expandFiles(false);
+    }
     let pending, reviewing, back, revision = 0;
     const summary = (data) => {
       const cards = Object.values(data.calendar.months);
@@ -219,9 +261,10 @@ var PASSPORT = (function() {
         cards.reduce((n, c) => n + c.seen.length, 0),
         cards.reduce((n, c) => n + c.kept.length + c.cup, 0)
       ];
+      stats.classList.toggle("rp-empty", counts.every((n) => n === 0));
       stats.innerHTML = ["heart", "stamp", "gift"].map((label, i) => '<span><img alt="" src="toys/' + ["heart-gem", "seal", "gift-koi"][i] + '@2x.png"><b>' + counts[i].toLocaleString() + "</b>" + label + (counts[i] === 1 ? "" : "s") + "</span>").join("");
     };
-    function render(file, message) {
+    function render(file, message, notice) {
       revision++;
       pending = null;
       reviewing = !!file;
@@ -259,11 +302,29 @@ var PASSPORT = (function() {
       host.hidden = true;
       host.replaceChildren();
       s.el.classList.remove("with-cloud");
+      tools.inert = false;
+      tools.hidden = true;
+      tools.querySelector(".ac-out")?.remove();
+      actions.hidden = false;
       if (!file && !message && window.ACCOUNT && !GLASS.BENCH) {
         const id = revision;
         ACCOUNT.mount(
           host,
-          { validate, plan, saved, snapshot, continues, preview: render },
+          {
+            validate,
+            plan,
+            saved,
+            snapshot,
+            continues,
+            checked: (file2) => {
+              remote = file2;
+            },
+            notice,
+            preview: render,
+            showAccount,
+            tools,
+            done: back
+          },
           () => s.up && revision === id
         ).catch(() => {
           if (revision === id) host.hidden = true;
@@ -272,16 +333,27 @@ var PASSPORT = (function() {
       s.body.scrollTop = 0;
       if (s.up) title.focus({ preventScroll: true });
     }
-    s.reset = (returnToWallet, backLabel) => {
-      back = returnToWallet || (() => s.close());
-      find(".rp-back").textContent = backLabel || (returnToWallet ? "Wallet" : "Room");
+    window.ACCOUNT?.onChange((member, reset) => {
+      if (!s.up || reviewing) return;
+      const identity = host.querySelector(".ac-profile");
+      if (reset) render(null, null, reset);
+      else if (member && identity) {
+        identity.hidden = false;
+        ACCOUNT.profile(identity);
+      }
+    });
+    s.reset = (returnToYou, backLabel) => {
+      back = returnToYou || (() => s.close());
+      find(".rp-back").textContent = backLabel || (returnToYou ? "You" : "Room");
       render();
     };
     s.back = () => reviewing ? render() : back();
     s.onclose = () => {
-      revision++;
+      const id = ++revision;
       pending = null;
-      host.replaceChildren();
+      setTimeout(() => {
+        if (!s.up && revision === id) host.replaceChildren();
+      }, 410);
     };
     find(".rp-back").onclick = () => back();
     alt.onclick = () => {
@@ -292,9 +364,10 @@ var PASSPORT = (function() {
       }
     };
     picker.onchange = async () => {
-      const file = picker.files[0], id = ++revision;
+      const file = picker.files[0];
       picker.value = "";
       if (!file) return;
+      const id = ++revision;
       try {
         const data = await readFile(file);
         if (s.up && id === revision) render(data);
@@ -306,7 +379,7 @@ var PASSPORT = (function() {
       if (!pending) {
         try {
           download();
-          note.textContent = "Check Downloads for your room file. Choose Restore on your new device.";
+          note.textContent = "Check Downloads for your room file. Open it on your other device.";
         } catch (_) {
           note.textContent = "Couldn’t download your room. Check downloads and try again.";
         }
