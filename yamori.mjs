@@ -177,7 +177,7 @@ export const paths = {
   /* THE HIGHLIGHTS (folio/hayari.js): the whole market in three figures, what people are searching for, the day's biggest moves
      among the thousand largest coins, and the pools trending on Solana */
   global: () => "/global",
-  top: () => "/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=100&page=1&sparkline=false",
+  top: () => "/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=100&page=1&sparkline=true",
   trending: () => "/search/trending",
   movers: () => "/coins/top_gainers_losers?vs_currency=usd&duration=24h&top_coins=1000",
   solTrending: () => `/onchain/networks/${SOL}/trending_pools?include=base_token&duration=24h&page=1`,

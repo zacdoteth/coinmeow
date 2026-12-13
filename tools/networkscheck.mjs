@@ -44,7 +44,8 @@ globalThis.fetch = async (input, init) => {
       market_cap_rank: i + 1,
       current_price: 50,
       market_cap: 2e3 - i,
-      price_change_percentage_24h: -1
+      price_change_percentage_24h: -1,
+      sparkline_in_7d: { price: i ? [null, 5] : Array.from({ length: 169 }, (_, n) => n + 1) }
     })));
   }
   if (u.pathname.includes("/coins/")) return json({ platforms: { solana: sol } });
@@ -74,5 +75,10 @@ assert.equal(top.length, 100);
 assert.equal(top[0].rank, 1);
 assert.equal(top[99].rank, 100);
 assert.equal(top[99].ch24, -1);
-assert(seen.some((r) => r.url.searchParams.get("order") === "market_cap_desc" && r.url.searchParams.get("per_page") === "100"));
-console.log("PASS network routing, ETH listing gaps, confirmed BTC, price and rank data");
+assert.deepEqual(top[0].week, Array.from({length: 13}, (_, i) => 1 + 14 * i));
+assert.equal(top[1].week, null);
+const firstPage = seen.filter(r => r.url.searchParams.get("order") === "market_cap_desc");
+assert.equal(firstPage.length, 1);
+assert.equal(firstPage[0].url.searchParams.get("sparkline"), "true");
+assert.equal(firstPage[0].url.searchParams.get("per_page"), "100");
+console.log("PASS network routing, ETH listing gaps, confirmed BTC, price, rank and 7-day data");

@@ -506,6 +506,10 @@ function rankTokens(tokens, coinIds) {
   }
   return out;
 }
+function marketWeek(row) {
+  const series = row?.sparkline_in_7d?.price;
+  return Array.isArray(series) ? KETTO.pick(series, 13) : null;
+}
 async function search(q) {
   const [c, p] = await Promise.all([soft(Y.search(q)), soft(Y.searchPools(q))]);
   const all = ok(c) && Array.isArray(c.coins) ? rankCoins(q, c.coins) : [];
@@ -528,6 +532,7 @@ async function search(q) {
       mkPath = mkPath || m.path;
       x.price = num(row.current_price);
       x.ch24 = num(row.price_change_percentage_24h_in_currency) ?? num(row.price_change_percentage_24h);
+      x.week = marketWeek(row);
       x.mcap = num(row.market_cap) || null;
       x.rank = num(row.market_cap_rank) ?? x.rank;
     }
@@ -569,7 +574,7 @@ async function search(q) {
     coins,
     tokens: tokens.slice(0, 5),
     more: { coins: Math.max(0, all.length - 8), tokens: Math.max(0, tokens.length - 5) },
-    src: { coins: Y.paths.search(q) + " (ranked: exact ticker, exact name, begins with, contains; then market-cap rank)", tokens: Y.paths.searchPools(q) + " (base token of each pool, by liquidity; its price, day and market cap in that pool)", figures: mkPath ? mkPath + " (each coin's price, day, market cap and rank)" : null },
+    src: { coins: Y.paths.search(q) + " (ranked: exact ticker, exact name, begins with, contains; then market-cap rank)", tokens: Y.paths.searchPools(q) + " (base token of each pool, by liquidity; its price, day and market cap in that pool)", figures: mkPath ? mkPath + " (each coin's price, day, market cap, rank and seven-day history)" : null },
     why: Object.assign({}, ok(c) ? {} : { coins: "coin search did not answer" }, ok(p) ? {} : { tokens: "pool search did not answer" }, coins.length && !mkPath ? { figures: "the markets call did not answer: the coins are shown without their figures" } : {}),
     at: (new Date()).toISOString()
   };
@@ -809,7 +814,7 @@ async function highlights(includeTop = true) {
     ...coinRow(r.id, r.symbol, r.name, r.market_cap_rank, r.image),
     price: num(r.current_price),
     mcap: num(r.market_cap),
-    ch24: num(r.price_change_percentage_24h)
+    ch24: num(r.price_change_percentage_24h), week: marketWeek(r)
   })) : [];
   if (top.length) src.top = Y.paths.top();
   else if (includeTop) why.top = "Market rankings unavailable";
@@ -837,39 +842,6 @@ async function highlights(includeTop = true) {
   }
   if (!gainers.length) why.gainers = "CoinGecko's top gainers did not answer";
   if (!losers.length) why.losers = "CoinGecko's top losers did not answer";
-  const ids = [...new Set([...trending, ...gainers, ...losers].map((r) => r.id))];
-  if (ids.length) {
-    const mk = await soft(Y.markets(ids));
-    if (!mk.failed) {
-      let path = null;
-      for (const r of [...trending, ...gainers, ...losers]) {
-        const k = mk[r.id], row = k && k.row;
-        if (!row) continue;
-        path = path || k.path;
-        const p0 = num(row.current_price), c0 = num(row.price_change_percentage_24h_in_currency) ?? num(row.price_change_percentage_24h);
-        if (p0 !== null) r.price = p0;
-        if (c0 !== null) {
-          r.ch24 = c0;
-          r.dayFrom = "markets";
-        }
-        r.mcap = num(row.market_cap) || null;
-        if (r.rank === null) r.rank = num(row.market_cap_rank);
-        if (!r.mark && row.image) r.mark = row.image;
-      }
-      if (path) src.figures = path + " (each listed coin's price, day, market cap and rank)";
-    }
-  }
-  {
-    const said = new Map();
-    for (const r of [...gainers, ...losers]) if (r.ch24 !== null && !said.has(r.id)) said.set(r.id, r.ch24);
-    for (const r of trending) {
-      if (r.dayFrom !== "markets") {
-        if (said.has(r.id)) r.ch24 = said.get(r.id);
-        else if (r.ch24 === 0) r.ch24 = null;
-      }
-    }
-    for (const r of [...trending, ...gainers, ...losers]) delete r.dayFrom;
-  }
   let solana = [];
   if (ok(s) && Array.isArray(s.data)) {
     const inc = new Map((s.included || []).filter((x) => x && x.type === "token").map((x) => [x.id, x.attributes])), seen = new Set();
@@ -908,6 +880,43 @@ async function highlights(includeTop = true) {
     if (solana.length) src.solana = Y.paths.solTrending() + " (the base token of each trending pool, in CoinGecko's own order; a pool under $" + THIN.toLocaleString("en-US") + " left out; on-chain data by GeckoTerminal)";
   }
   if (!solana.length) why.solana = "CoinGecko's trending pools on Solana did not answer";
+  const listed = [...trending, ...gainers, ...losers];
+  const pools = includeTop ? solana.filter(r => r.id && COIN.test(r.id)) : [];
+  const ids = [...new Set([...listed, ...pools].map(r => r.id))];
+  if (ids.length) {
+    const mk = await soft(Y.markets(ids));
+    if (!mk.failed) {
+      let path = null;
+      for (const r of pools) r.week = marketWeek(mk[r.id]?.row);
+      for (const r of listed) {
+        const k = mk[r.id], row = k && k.row;
+        if (!row) continue;
+        path = path || k.path;
+        const p0 = num(row.current_price), c0 = num(row.price_change_percentage_24h_in_currency) ?? num(row.price_change_percentage_24h);
+        if (p0 !== null) r.price = p0;
+        if (c0 !== null) {
+          r.ch24 = c0;
+          r.dayFrom = "markets";
+        }
+        r.week = marketWeek(row);
+        r.mcap = num(row.market_cap) || null;
+        if (r.rank === null) r.rank = num(row.market_cap_rank);
+        if (!r.mark && row.image) r.mark = row.image;
+      }
+      if (path) src.figures = path + " (each listed coin's price, day, market cap, rank and seven-day history)";
+    }
+  }
+  {
+    const said = new Map();
+    for (const r of [...gainers, ...losers]) if (r.ch24 !== null && !said.has(r.id)) said.set(r.id, r.ch24);
+    for (const r of trending) {
+      if (r.dayFrom !== "markets") {
+        if (said.has(r.id)) r.ch24 = said.get(r.id);
+        else if (r.ch24 === 0) r.ch24 = null;
+      }
+    }
+    for (const r of [...trending, ...gainers, ...losers]) delete r.dayFrom;
+  }
   return { ok: true, global, top, trending, gainers, losers, solana, src, why, at: (new Date()).toISOString() };
 }
 const PEGGED = /^(usdc|usdt|usds|usd1|usde|pyusd|fdusd|dai|eurc|usdg)$/i;
