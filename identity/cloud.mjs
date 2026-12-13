@@ -71,7 +71,24 @@ export function createAccount({ appId, secret, request = fetch, keySet } = {}) {
 
   // Cache public flags only. The dashboard can enable social providers without
   // a release. Never return the full configuration or a Privy user to the UI.
-  let flags, until = 0;
+  let flags, until = 0, loading, retryAt = 0;
+  async function providers() {
+    if (flags && Date.now() < until) return reply(200, flags);
+    if (Date.now() < retryAt) return unavailable();
+    if (!loading) {
+      loading = api('apps/' + appId).then(app => {
+        if (app.id !== appId) throw new Error('Wrong app');
+        flags = { appId, google: app.google_oauth === true, twitter: app.twitter_oauth === true,
+          email: app.email_auth === true && !app.captcha_enabled };
+        until = Date.now() + 30000;
+        return reply(200, flags);
+      }).catch(() => {
+        retryAt = Date.now() + 2000;
+        return unavailable();
+      }).finally(() => { loading = null; });
+    }
+    return loading;
+  }
   const pending = new Map();
   async function game(did, input) {
     const path = 'users/' + did;
@@ -95,14 +112,7 @@ export function createAccount({ appId, secret, request = fetch, keySet } = {}) {
       if (url.search) return error(400, 'invalid');
       if (url.pathname === '/api/account') {
         if (req.method !== 'GET') return error(405, 'method');
-        if (Date.now() > until) {
-          const app = await api('apps/' + appId);
-          if (app.id !== appId) return unavailable();
-          flags = { appId, google: app.google_oauth === true, twitter: app.twitter_oauth === true,
-            email: app.email_auth === true && !app.captcha_enabled };
-          until = Date.now() + 30000;
-        }
-        return reply(200, flags);
+        return await providers();
       }
       if (url.pathname !== '/api/game' || !['GET', 'PUT'].includes(req.method)) return error(405, 'method');
       const token = /^Bearer ([\w.-]{24,4096})$/.exec(req.headers.authorization || '')?.[1];

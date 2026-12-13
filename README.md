@@ -50,7 +50,7 @@ Open [127.0.0.1:8790](http://127.0.0.1:8790/). The server listens on loopback an
 
 **Check a token without a wallet.** Search by name or paste a Solana mint address. Under `/onchain/networks/solana`, `tokens/{mint}/info` and `tokens/{mint}` supply available holder, mint, freeze and liquidity facts. Tap a Papers row for its source. A visiting cat comes from `trending_pools`. Open its Papers before deciding whether to follow it.
 
-**Follow a public address.** Select **Get started → Wallet** or open **You**. Paste a public Solana address or connect Phantom. To play without a wallet, tap **Choose coins**. For Solana wallets the server sends the public address to CoinGecko’s `/onchain/wallets/{address}/balances` and `/pnl` endpoints for holdings and available cost data. **You → Manage cats** controls which holdings appear in Coins and Pulse. The wallet total can include hidden holdings. Tracking is read-only. Watching a coin or recording an entry locally never places an order.
+**Follow a public address.** Select **Get started → Wallet** or **You → Add wallet**. Paste a public Solana address or connect Phantom. To play without a wallet, tap **Choose coins**. For Solana wallets the server sends the public address to CoinGecko’s `/onchain/wallets/{address}/balances` and `/pnl` endpoints for holdings and available cost data. **You → Manage cats** controls which holdings appear in Coins and Pulse. The wallet total can include hidden holdings. Tracking is read-only. Watching a coin or recording an entry locally never places an order.
 
 Ethereum addresses also use CoinGecko. Bitcoin tracking uses [Blockstream Esplora](https://github.com/Blockstream/esplora/blob/master/API.md) for the confirmed balance of one address and CoinGecko for prices.
 
@@ -60,15 +60,15 @@ CoinMeow is a standalone ZCADE app. We adapted our studio’s WebGL renderer, ca
 
 ## What stays on this device
 
-Guest play saves progress in your browser. Alerts run while CoinMeow is open. Open **You → Game backup** to take hearts, stamps and rewards to another device. Select **Use a file** to download a copy or preview a restore. The file controls appear directly when sign-in is unavailable. The [game backup](passport.js) excludes wallet addresses, watchlists, balances, trades and alerts.
+Guest play saves progress in your browser. Alerts run while CoinMeow is open. Open **Game backup** in **You** to take hearts, stamps and rewards to another device. For guests, it’s under the settings gear. Select **Use a file** to download a copy or preview a restore. The file controls appear directly when sign-in is unavailable. The [game backup](passport.js) excludes wallet addresses, watchlists, balances, trades and alerts.
 
 ### Optional account saves
 
-Pick Google, X or email directly in **Get started** or **You → Game backup**. The **You** tab shows your sign-in method and your profile when available. Tap **Save to account** to create a checkpoint. To recover on a second device, sign in with the same account and choose **Review restore**. Local play continues after sign-out. Save again after playing. This is a manual checkpoint.
+Pick the Google, X or email icon in **Get started** or on the **You** tab. The **You** tab shows your sign-in method and your profile when available. Tap **Save to account** to create a checkpoint. To recover on a second device, sign in with the same account and choose **Review restore**. Local play continues after sign-out. Save again after playing. This is a manual checkpoint.
 
 [The account API](identity/cloud.mjs) verifies the Privy access token and stores the compressed checkpoint in [Privy custom metadata](https://docs.privy.io/user-management/users/custom-metadata). Backups that exceed the shared 1 KB metadata limit can still be downloaded as files. Older or conflicting updates are rejected. Write from one device at a time because simultaneous updates across server instances are not atomic.
 
-For local account testing, run `npm ci --prefix identity --ignore-scripts`. Put the app ID and secret from a separate development Privy project in the server's `.env`. Enable your preferred login methods and allow the local origin. The [sign-in UI](account.js) uses the [SDK adapter](identity/sdk.mjs) in the hosted browser build. No embedded wallet is created. Run `node --test identity/check.mjs` for an offline test with synthetic accounts.
+For local account testing, run `npm ci --prefix identity --ignore-scripts`. Put the app ID and secret from a separate development Privy project in the server's `.env`. Enable your preferred login methods and allow the local origin. The [sign-in UI](account.js) uses the [SDK adapter](identity/sdk.mjs) in the hosted browser build. No embedded wallet is created. Run `node --test identity/check.mjs` for an offline test with synthetic accounts, including a burst of 1,000 requests for sign-in options. Run `node tools/streamcheck.mjs` to test stream cleanup and backoff without a network connection.
 
 ## Offline checks
 

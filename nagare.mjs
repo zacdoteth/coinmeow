@@ -8,6 +8,7 @@ const CH = {
   G2: { name: "OnchainTrade", set: (keys, on) => ({ "network_id:pool_addresses": keys.map((k) => "solana:" + k), action: on ? "set_pools" : "unset_pools" }) }
 };
 const LIMIT = 100;
+const MAX_VIEWERS = 512;
 const IDLE_MS = 6e4;
 const BEAT_MS = 15e3;
 const COIN = /^[a-z0-9][a-z0-9._-]{0,79}$/, ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -151,8 +152,10 @@ function want(c, keys, on) {
         continue;
       }
       refs[c].set(k, r + 1);
-    } else if (r <= 1) refs[c].delete(k);
-    else refs[c].set(k, r - 1);
+    } else if (r <= 1) {
+      refs[c].delete(k);
+      last[c]?.delete(k);
+    } else refs[c].set(k, r - 1);
   }
   flush();
   return left;
@@ -178,9 +181,9 @@ export function serve(req, res, q) {
     res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
     return res.end(JSON.stringify({ ok: false, error: "give ?ids= (coin ids), ?mints= (Solana mints) and/or ?pools= (Solana pools)" }));
   }
-  if (viewers.size >= 200) {
-    res.writeHead(503, { "content-type": "application/json; charset=utf-8" });
-    return res.end(JSON.stringify({ ok: false, error: "the room is full; the thirty-second poll still works" }));
+  if (viewers.size >= MAX_VIEWERS) {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+    return res.end("retry: " + (3e4 + Math.floor(Math.random() * 3e4)) + '\n\nevent: state\ndata: {"open":false}\n\n');
   }
   res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive", "x-accel-buffering": "no", "x-content-type-options": "nosniff" });
   res.write("retry: 3000\n\n");
@@ -209,8 +212,13 @@ export function serve(req, res, q) {
   line(res, "hello", { open: live, ids: [...v.C1], mints: [...v.G1], pools: [...v.G2], left });
   for (const id of v.C1) if (last.C1.has(id)) line(res, "price", last.C1.get(id));
   for (const m of v.G1) if (last.G1.has(m)) line(res, "price", last.G1.get(m));
-  req.on("close", () => {
-    viewers.delete(v);
+  const rotate = setTimeout(() => {
+    release();
+    res.end();
+  }, 24e4 + Math.random() * 3e4);
+  function release() {
+    if (!viewers.delete(v)) return;
+    clearTimeout(rotate);
     want("C1", [...v.C1], false);
     want("G1", [...v.G1], false);
     want("G2", [...v.G2], false);
@@ -223,8 +231,13 @@ export function serve(req, res, q) {
         idleT = null;
         if (!viewers.size) shut();
       }, IDLE_MS);
+      idleT.unref?.();
     }
-  });
+  }
+  req.once("close", release);
+  res.once("close", release);
+  res.once("error", release);
+  if (res.destroyed || res.writableEnded) release();
 }
 export function stats() {
   return {

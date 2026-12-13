@@ -944,7 +944,14 @@ function thin(points, n) {
 }
 const MARK_HOSTS = new Set(["coin-images.coingecko.com", "assets.coingecko.com", "assets.geckoterminal.com"]);
 const markMemo = new Map();
+const fetchingMarks = new Map();
 async function mark(u) {
+  if (fetchingMarks.has(u)) return fetchingMarks.get(u);
+  const result = fetchMark(u).finally(() => fetchingMarks.delete(u));
+  fetchingMarks.set(u, result);
+  return result;
+}
+async function fetchMark(u) {
   let url;
   try {
     url = new URL(u);
@@ -976,12 +983,12 @@ async function mark(u) {
   }
 }
 function send(res, status, text) {
-  res.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
+  res.writeHead(status, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
   res.end(text);
 }
 function json(res, status, body, keep) {
   let s = JSON.stringify(body);
-  if ((KEY && s.includes(KEY)) || (process.env.PRIVY_APP_SECRET && s.includes(process.env.PRIVY_APP_SECRET))) {
+  if (KEY && s.includes(KEY) || process.env.PRIVY_APP_SECRET && s.includes(process.env.PRIVY_APP_SECRET)) {
     status = 500;
     s = JSON.stringify({ ok: false, error: "answer withheld" });
     keep = null;
@@ -989,16 +996,20 @@ function json(res, status, body, keep) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": status === 200 && keep ? keep : "no-store", "x-content-type-options": "nosniff" });
   res.end(s);
 }
+const edge = (seconds, refresh) => "public, max-age=0, s-maxage=" + seconds + ", stale-while-revalidate=" + refresh;
+const starter = (ids) => ids.length === 3 && ["bitcoin", "ethereum", "solana"].every((id) => ids.includes(id));
 export async function handler(req, res) {
   const url = new URL(req.url, "http://folio.local");
   const q = url.searchParams;
-  if (url.pathname === '/api/account' || url.pathname === '/api/game') {
+  if (url.pathname === "/api/account" || url.pathname === "/api/game") {
     if (!process.env.PRIVY_APP_ID || !process.env.PRIVY_APP_SECRET) return json(res, 503, { active: false });
     try {
-      const { account } = await import('./identity/cloud.mjs');
+      const { account } = await import("./identity/cloud.mjs");
       const response = await account(req, url);
-      return json(res, response.status, response.body);
-    } catch { return json(res, 503, { error: 'unavailable' }); }
+      return json(res, response.status, response.body, url.pathname === "/api/account" ? edge(20, 30) : null);
+    } catch {
+      return json(res, 503, { error: "unavailable" });
+    }
   }
   if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "GET only");
   try {
@@ -1056,7 +1067,12 @@ export async function handler(req, res) {
           points = thin(points, S.thin);
           src += " (" + points.length + " of its " + n + " points: evenly spaced, with the first, the last, the lowest and the highest)";
         }
-        return json(res, 200, { ok: true, id: id || null, mint: mint || null, span, points, low, high, src, at: (new Date()).toISOString(), why: points.length ? void 0 : "CoinGecko gave no points for this span" });
+        return json(
+          res,
+          200,
+          { ok: true, id: id || null, mint: mint || null, span, points, low, high, src, at: (new Date()).toISOString(), why: points.length ? void 0 : "CoinGecko gave no points for this span" },
+          points.length && !(mint && id) ? edge(30, 60) : null
+        );
       }
       case "/api/cat": {
         const mint = q.get("mint"), id = q.get("id");
@@ -1068,7 +1084,8 @@ export async function handler(req, res) {
         const ids = [...new Set((q.get("ids") || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean))];
         if (!ids.length || ids.length > 50 || !ids.every((s) => COIN.test(s))) return json(res, 400, { ok: false, error: "give ?ids= with 1 to 50 CoinGecko coin ids" });
         const cats = await buildCats(ids.map((id) => ({ id })), Date.now(), true);
-        return json(res, 200, { ok: true, cats, at: (new Date()).toISOString() });
+        const shared = starter(ids) && cats.length === ids.length && cats.every((c) => !c.error && c.price > 0);
+        return json(res, 200, { ok: true, cats, at: (new Date()).toISOString() }, shared ? edge(10, 15) : null);
       }
       case "/api/wallet": {
         const a = q.get("address");
@@ -1080,7 +1097,9 @@ export async function handler(req, res) {
         const list = (k) => [...new Set((q.get(k) || "").split(",").map((s) => s.trim()).filter(Boolean))];
         const ids = list("ids").map((s) => s.toLowerCase()), mints = list("mints"), DAYID = /^[a-z0-9][a-z0-9._-]{0,79}$/;
         if (!ids.length && !mints.length || ids.length + mints.length > 50 || !ids.every((s) => DAYID.test(s)) || !mints.every((s) => MINT.test(s))) return json(res, 400, { ok: false, error: "give ?ids= (CoinGecko coin ids) and/or ?mints= (Solana mints), 1 to 50 in all" });
-        return json(res, 200, { ok: true, days: await days(ids, mints), sigmaMin: SIGMA_MIN, at: (new Date()).toISOString() });
+        const history = await days(ids, mints);
+        const shared = !mints.length && starter(ids) && ids.every((id) => history[id]?.moves?.length);
+        return json(res, 200, { ok: true, days: history, sigmaMin: SIGMA_MIN, at: (new Date()).toISOString() }, shared ? edge(300, 600) : null);
       }
       case "/api/search": {
         const s = (q.get("q") || "").trim();
@@ -1107,8 +1126,11 @@ export async function handler(req, res) {
         const keep = url.pathname === "/api/treasury" ? "public, max-age=0, s-maxage=900, stale-while-revalidate=3600" : url.pathname === "/api/perps" ? "public, max-age=0, s-maxage=120, stale-while-revalidate=480" : "public, max-age=0, s-maxage=300, stale-while-revalidate=900";
         return json(res, 200, a, whole ? keep : null);
       }
-      case "/api/highlights":
-        return json(res, 200, await highlights());
+      case "/api/highlights": {
+        const data = await highlights();
+        const complete = data.top.length === 100 && !Object.keys(data.why).length;
+        return json(res, 200, data, complete ? edge(30, 90) : null);
+      }
       case "/api/stray": {
         const list = (k) => (q.get(k) || "").split(",").map((v) => v.trim()).filter((v) => MINT.test(v) || COIN.test(v)).slice(0, 233);
         return json(res, 200, await strayOf(list("have"), list("met")));

@@ -89,3 +89,38 @@ test('full, corrupt, or unreadable backups are never replaced',async()=>{
   assert.equal((await run({revision,file:room()})).status,503);
   assert.ok(calls.every(([,method])=>method==='GET'));
 });
+
+test('a cold burst shares one provider lookup, including when the provider is down', async () => {
+  const path = new URL('https://example.org/api/account');
+  for (const outage of [false, true]) {
+    let calls = 0;
+    const handler = createAccount({ appId, secret, request: async () => {
+      calls++;
+      if (outage) throw Error('offline');
+      return Response.json({ id:appId, google_oauth:true, email_auth:true });
+    }});
+    const replies = await Promise.all(Array.from({length:1000}, () => handler({method:'GET'}, path)));
+    assert.ok(replies.every(r => r.status === (outage ? 503 : 200)));
+    assert.equal((await handler({method:'GET'}, path)).status, outage ? 503 : 200);
+    assert.equal(calls, 1);
+  }
+});
+
+test('simultaneous players save independently, conflicting updates cannot both win in one process', async () => {
+  const { run, users } = setup();
+  const file = room();
+  const accounts = await Promise.all(Array.from({length:100}, async (_,i) => {
+    const id = uid+i;
+    users[id] = {id, custom_metadata:{}};
+    const jwt = await token({sub:id});
+    const {revision} = (await run(null,jwt)).body;
+    const mine = {...file, hearts:file.hearts+i};
+    const result = await run({revision,file:mine},jwt);
+    assert.equal(result.status, 200);
+    assert.deepEqual((await run(null,jwt)).body.file, mine);
+    return { jwt, ...result.body };
+  }));
+  const {jwt, revision} = accounts[0];
+  const writes = await Promise.all([1,2].map(n=>run({revision,file:{...file,hearts:file.hearts+n}},jwt)));
+  assert.deepEqual(writes.map(r=>r.status).sort(), [200,409]);
+});
