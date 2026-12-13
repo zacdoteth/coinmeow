@@ -510,6 +510,21 @@ function marketWeek(row) {
   const series = row?.sparkline_in_7d?.price;
   return Array.isArray(series) ? KETTO.pick(series, 13) : null;
 }
+const horizons = [[5, "m5"], [15, "m15"], [30, "m30"], [60, "h1"], [360, "h6"], [1440, "h24"]];
+function poolTail(a) {
+  if (!(num(a.base_token_price_usd) > 0)) return null;
+  const age = (Date.now() - Date.parse(a.pool_created_at)) / 6e4;
+  const points = [[0, 1]];
+  for (const [minutes, key] of horizons) {
+    if (minutes > age) break;
+    const pct = num(a.price_change_percentage?.[key]);
+    if (pct === null || pct <= -100) continue;
+    const ratio = 100 / (100 + pct);
+    if (Number.isFinite(ratio) && ratio > 0) points.unshift([minutes, ratio]);
+    if (minutes >= 60 && points.length >= 3) break;
+  }
+  return points.length > 1 ? points : null;
+}
 async function search(q) {
   const [c, p] = await Promise.all([soft(Y.search(q)), soft(Y.searchPools(q))]);
   const all = ok(c) && Array.isArray(c.coins) ? rankCoins(q, c.coins) : [];
@@ -559,14 +574,20 @@ async function search(q) {
         vol: num(a.volume_usd && a.volume_usd.h24),
         price: num(a.base_token_price_usd),
         ch24: num(a.price_change_percentage && a.price_change_percentage.h24),
+        tail: poolTail(a),
         mcap,
         fdv: mcap ? null : num(a.fdv_usd) || null
       });
       if (tokens.length >= 21) break;
     }
   }
-  const solanaIds = new Set(tokens.filter((t) => t.id && MINT.test(t.mint)).map((t) => t.id));
-  for (const row of coins) if (solanaIds.has(row.id)) row.onSolana = true;
+  for (const row of coins) {
+    const pool = tokens.find((t) => t.id === row.id && MINT.test(t.mint));
+    if (pool) {
+      row.onSolana = true;
+      if (!row.week) row.tail = pool.tail;
+    }
+  }
   tokens = rankTokens(tokens, new Set(all.map((x) => x.id)));
   return {
     ok: true,
@@ -863,6 +884,7 @@ async function highlights(includeTop = true) {
         vol: num(a.volume_usd && a.volume_usd.h24),
         price: num(a.base_token_price_usd),
         ch24: num(a.price_change_percentage && a.price_change_percentage.h24),
+        tail: poolTail(a),
         mcap,
         fdv: mcap ? null : num(a.fdv_usd) || null
       });
@@ -887,7 +909,11 @@ async function highlights(includeTop = true) {
     const mk = await soft(Y.markets(ids));
     if (!mk.failed) {
       let path = null;
-      for (const r of pools) r.week = marketWeek(mk[r.id]?.row);
+      for (const r of pools) {
+        const row = mk[r.id]?.row;
+        if (row?.sparkline_in_7d?.price?.length >= 160) r.week = marketWeek(row);
+        if (r.week) delete r.tail;
+      }
       for (const r of listed) {
         const k = mk[r.id], row = k && k.row;
         if (!row) continue;
@@ -1095,6 +1121,13 @@ export async function handler(req, res) {
         const cats = await buildCats(ids.map((id) => ({ id })), Date.now(), true);
         const shared = starter(ids) && cats.length === ids.length && cats.every((c) => !c.error && c.price > 0);
         return json(res, 200, { ok: true, cats, at: (new Date()).toISOString() }, shared ? edge(10, 15) : null);
+      }
+      case "/api/ens": {
+        const name = q.get("name");
+        if (!NETWORKS.ens(name)) return json(res, 400, { ok: false, error: "Check the ENS name." });
+        const { resolveName } = await import("./identity/ens.mjs");
+        const { status, body } = await resolveName(name);
+        return json(res, status, body);
       }
       case "/api/wallet": {
         const a = q.get("address");

@@ -4,7 +4,8 @@
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",
     "@privy-io/js-sdk-core": "0.82.2",
-    "jose": "6.3.1"
+    "jose": "6.3.1",
+    "viem": "2.58.13"
   },
   "overrides": {
     "ws": "8.23.2"

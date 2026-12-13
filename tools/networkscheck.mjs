@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import networks from "../networks.js";
-const sol = "So11111111111111111111111111111111111111112";
+const sol = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
 const eth = "0x" + "a".repeat(40);
 const btc = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa";
 const native = "0x" + "e".repeat(40);
+for (const name of ["cat.eth", "kitten.Cat.ETH", "🐱.eth"]) {
+  assert.ok(networks.ens(name));
+  assert.equal(networks.address(name), null);
+}
+for (const text of [null, ".eth", "a..eth", "not an ens.eth", "https://cat.eth", "cat.eth/x", "cat.eth.example", "a".repeat(241) + ".eth"])
+  assert.equal(networks.ens(text), false);
 assert.equal(networks.address(sol), "solana");
 assert.equal(networks.address("1".repeat(32)), "solana");
 assert.equal(networks.address(eth), "eth");
@@ -75,9 +81,9 @@ assert.equal(top.length, 100);
 assert.equal(top[0].rank, 1);
 assert.equal(top[99].rank, 100);
 assert.equal(top[99].ch24, -1);
-assert.deepEqual(top[0].week, Array.from({length: 13}, (_, i) => 1 + 14 * i));
+assert.deepEqual(top[0].week, Array.from({ length: 13 }, (_, i) => 1 + 14 * i));
 assert.equal(top[1].week, null);
-const firstPage = seen.filter(r => r.url.searchParams.get("order") === "market_cap_desc");
+const firstPage = seen.filter((r) => r.url.searchParams.get("order") === "market_cap_desc");
 assert.equal(firstPage.length, 1);
 assert.equal(firstPage[0].url.searchParams.get("sparkline"), "true");
 assert.equal(firstPage[0].url.searchParams.get("per_page"), "100");

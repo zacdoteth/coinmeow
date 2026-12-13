@@ -14,6 +14,9 @@ var NETWORKS = (function() {
     if (bytes === 25 && /^[13]/.test(s)) return "bitcoin";
     return bytes === 32 ? "solana" : null;
   }
-  return { address, names, symbols };
+  function ens(s) {
+    return typeof s === "string" && s.length <= 240 && /^(?:[\p{L}\p{M}\p{N}\p{S}\u200d_-]+\.)+eth$/iu.test(s);
+  }
+  return { address, names, symbols, ens };
 })();
 if (typeof module !== "undefined") module.exports = NETWORKS;
