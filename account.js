@@ -34,11 +34,12 @@ var ACCOUNT = (function () {
   async function game(auth, current, input) {
     const token = await auth.token();
     if (!current() || !token) throw new Error('signin');
+    const body = input && JSON.stringify(input);
     const r = await fetch('/api/game', {
       method: input ? 'PUT' : 'GET', cache: 'no-store', redirect: 'error',
       signal: AbortSignal.timeout(17000),
       headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-      body: input && JSON.stringify(input)
+      body, keepalive: !!body && body.length < 60000
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error);
@@ -56,6 +57,137 @@ var ACCOUNT = (function () {
   // memory and never use a linked email or wallet as a public name.
   const listeners = new Set();
   let version = 0, member = null, available = false, checking;
+  // Each cache belongs to one account. The first sign-in claims the guest's
+  // existing cache, including any offline play, without copying the portfolio.
+  // Keep the cache name fixed for this page so a closing tab cannot write to
+  // the player who has just signed in in another tab.
+  const cachePointer = 'coinmeow.room', cacheFor = slot => 'coinmeow.room.' + slot;
+  function cacheId() {
+    try { return localStorage.getItem(cachePointer) || ''; } catch { return ''; }
+  }
+  const cache = cacheId();
+  const gameKey = key => cache ? key + '.' + cache : key;
+  const binding = gameKey('coinmeow.owner');
+  const newCache = () => crypto.randomUUID();
+  function switchCache(id) {
+    stopSync();
+    localStorage.setItem(cachePointer, id);
+    location.reload();
+  }
+  function claim(slot) {
+    if (!/^[\w-]{43}$/.test(slot) || cacheId() !== cache) throw new Error('unavailable');
+    const existing = localStorage.getItem(cacheFor(slot)), owner = localStorage.getItem(binding);
+    if ((existing !== null && existing !== cache) || (owner && owner !== slot)) {
+      switchCache(existing ?? newCache());
+      return false;
+    }
+    if (!owner) localStorage.setItem(binding, slot);
+    if (existing === null) localStorage.setItem(cacheFor(slot), cache);
+    return true;
+  }
+
+  let sync = null, status = '';
+  function setStatus(label) {
+    if (status === label) return;
+    status = label;
+    window.dispatchEvent(new Event('coinmeow:sync'));
+  }
+  function stopSync() {
+    if (sync) clearTimeout(sync.timer);
+    sync = null;
+    setStatus('');
+  }
+  function queue(s, delay, fresh = false) {
+    if (!s.current() || s.legacy) return;
+    clearTimeout(s.timer);
+    s.timer = setTimeout(() => drain(s, fresh).catch(() => {}), delay);
+  }
+  function changed() {
+    const s = sync;
+    if (!s?.current() || s.legacy) return;
+    s.dirty = true;
+    if (s.blocked) return;
+    setStatus('Saving…');
+    // Batch a streak of pets or a whole stamp payout into one write.
+    if (!s.running) queue(s, 750);
+  }
+  async function drain(s, fresh) {
+    if (!s.current()) return;
+    if (s.running) return s.running;
+    clearTimeout(s.timer);
+    const run = async () => {
+      let stale = 0;
+      try {
+        do {
+          if (fresh || !s.remote) {
+            const value = await game(s.auth, s.current);
+            if (!s.current()) return;
+            if (!value.slot) { s.legacy = true; setStatus(''); return value; }
+            if (s.remote && s.remote.slot !== value.slot) throw new Error('signin');
+            s.remote = value;
+            fresh = false;
+          }
+          const remote = s.remote;
+          // Stay out of the hearts lock during network I/O. Re-read local
+          // progress after each write in case another pet landed in flight.
+          const file = await window.__APP.withHearts(() => {
+            if (!s.current() || !claim(remote.slot)) return;
+            s.dirty = false;
+            try { return PASSPORT.reconcile(remote.file); }
+            catch { throw new Error('review'); }
+          }, true);
+          if (!s.current()) return;
+          if (file) {
+            setStatus('Saving…');
+            try {
+              const next = await game(s.auth, s.current, { file, revision: remote.revision });
+              if (!s.current()) return;
+              if (next.slot !== remote.slot) throw new Error('signin');
+              s.remote = next;
+            } catch (e) {
+              if (e.message !== 'conflict' || ++stale > 2) throw e;
+              fresh = true;
+            }
+          }
+        } while (s.dirty || fresh);
+        s.failures = 0;
+        s.blocked = false;
+        setStatus('Saved');
+        return s.remote;
+      } catch (e) {
+        if (!s.current()) return;
+        if (e.message === 'signin') { clear(); return; }
+        if (e.message === 'review' || e.message === 'conflict') {
+          s.blocked = true;
+          setStatus('Review save');
+          return s.remote;
+        }
+        // An interrupted PUT may have succeeded. Always re-read before retrying.
+        s.dirty = true;
+        setStatus('Offline');
+        if (!document.hidden) queue(s, Math.min(60000, 2000 * 2 ** s.failures++), true);
+        throw e;
+      }
+    };
+    s.running = run().finally(() => { s.running = null; });
+    return s.running;
+  }
+  function connectGame(auth, refresh = false) {
+    if (!sync?.current()) {
+      const id = version;
+      const s = { auth, failures: 0, current: () => sync === s && id === version && !!member };
+      sync = s;
+      setStatus('Syncing…');
+    }
+    return drain(sync, refresh);
+  }
+  function catchUp() {
+    if (sync?.current() && !sync.legacy && !document.hidden) drain(sync, true).catch(() => {});
+  }
+  function flush() {
+    if (sync?.dirty && !sync.blocked) drain(sync, false).catch(() => {});
+  }
+
   function marker() {
     try {
       const value = localStorage.getItem(session);
@@ -112,10 +244,14 @@ var ACCOUNT = (function () {
   }
   function clear(message = 'Session ended. Sign in again.') {
     version++;
+    stopSync();
     checking = null;
     member = null;
     try { localStorage.removeItem(session); } catch { /* no storage */ }
     notify(message);
+    try {
+      if (cacheId() === cache && localStorage.getItem(binding)) switchCache(newCache());
+    } catch { /* private storage */ }
   }
   async function resume() {
     const provider = marker(), id = version;
@@ -131,6 +267,7 @@ var ACCOUNT = (function () {
       if (!token) { clear(); return; }
       if (member) return;
       identify(provider);
+      connectGame(auth).catch(() => {});
       const result = await auth.user();
       if (!current()) return;
       const valid = await auth.token();
@@ -143,9 +280,19 @@ var ACCOUNT = (function () {
   function init() {
     methods().then(flags => { available = !!flags; notify(); });
     resume();
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) flush();
+      else { resume(); catchUp(); }
+    });
+    window.addEventListener('online', () => { resume(); catchUp(); });
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('pageshow', e => { if (e.persisted) catchUp(); });
+    setInterval(catchUp, 60000 + Math.random() * 15000);
     window.addEventListener('storage', e => {
-      if (e.storageArea !== localStorage || (e.key !== session && e.key !== null)) return;
+      if (e.storageArea !== localStorage) return;
+      if (cacheId() !== cache) { stopSync(); location.reload(); return; }
+      if (e.key !== session && e.key !== null) return;
+      stopSync();
       version++;
       checking = sdk = member = null;
       notify('Session changed in another tab.');
@@ -268,6 +415,7 @@ var ACCOUNT = (function () {
       checking = false;
       try { localStorage.setItem(session, name); } catch { /* the SDK will report a missing token */ }
       identify(name, result?.user);
+      connectGame(auth).catch(() => {});
       if (active()) {
         if (inline) review(origin === 'you');
         else setTimeout(read, 0);
@@ -276,7 +424,7 @@ var ACCOUNT = (function () {
     function logout() {
       task('Signing out…', async () => {
         await auth.end();
-        if (id === version) clear('Signed out · Your game stays on this device');
+        if (id === version) clear('Signed out');
       }, () => retry('Sign-out incomplete. Try again.'));
     }
     function retry(text) {
@@ -295,27 +443,39 @@ var ACCOUNT = (function () {
     function read() {
       task('Checking your save…', async () => {
         auth = await client(flags.appId);
-        const cloud = await game(auth, active);
-        if (!active()) return;
-        if (!member && marker()) identify(marker());
-        show(cloud);
+        if (!member && marker()) {
+          const token = await auth.token();
+          if (!active()) return;
+          if (!token) throw new Error('signin');
+          identify(marker());
+        }
+        const cloud = await connectGame(auth, true);
+        if (active() && cloud) show(cloud);
       }, problem);
     }
     function show(cloud, justSaved) {
       const local = api.snapshot(), remote = cloud.file && api.validate(cloud.file);
+      api.summary(local);
+      if (cloud.slot && status === 'Saved' && !sync?.blocked) {
+        api.checked(remote);
+        row('✓ Saved across devices');
+        key('done', 'Done', api.done);
+        key('out', 'Sign out', logout);
+        return;
+      }
       let restore = false, same = false;
       if (remote) {
         try { same = api.plan(remote).same; restore = !same; } catch { /* the local device may be ahead */ }
       }
       const canSave = api.continues(remote, local);
-      const status = justSaved && same ? 'Saved to your account' : same ? 'Game saved' :
+      const message = justSaved && same ? 'Saved to your account' : same ? 'Game saved' :
         restore ? remote.hearts.toLocaleString() + ' ♥ in your account' :
         canSave ? 'Back up your progress' : 'Different progress here. Both saves are safe.';
       api.checked(remote);
-      row(status);
+      row(message);
       if (same) {
         const stamp = new Date(cloud.at).toLocaleString(undefined, { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' });
-        line.textContent = '✓ ' + status + ' · ' + stamp;
+        line.textContent = '✓ ' + message + ' · ' + stamp;
         key('done', 'Done', api.done);
       } else if (restore) {
         key('save', 'Review restore', () => api.preview(remote));
@@ -347,5 +507,5 @@ var ACCOUNT = (function () {
   function welcome(host, open, origin) {
     return mount(host, null, open, origin);
   }
-  return { init, resume, onChange, profile, avatar, mount, welcome, get available() { return available; } };
+  return { init, resume, onChange, profile, avatar, mount, welcome, gameKey, changed, get status() { return status; }, get available() { return available; } };
 })();

@@ -1,6 +1,6 @@
 var KOYOMI = (function() {
   "use strict";
-  const PHI = 1.618033988749895, KEY = "folio.koyomi.v1", TURN = 5 * 36e5;
+  const PHI = 1.618033988749895, KEY = globalThis.ACCOUNT?.gameKey?.("folio.koyomi.v1") || "folio.koyomi.v1", TURN = 5 * 36e5;
   const PTS = [1, 1, 2, 2, 3, 3], BUNDLE = [5, 8, 13, 21], PRIZE = 34;
   const PINS = [
     ["bloom", "Blossom"],
@@ -168,10 +168,11 @@ var KOYOMI = (function() {
         const raw = JSON.stringify(B);
         o.store.setItem(KEY, raw);
         saved = raw;
+        o.changed?.();
       } catch (e) {
       }
     }
-    function refresh() {
+    function refresh2() {
       if (!KEEP || bundle) return false;
       try {
         const raw = o.store.getItem(KEY);
@@ -207,7 +208,7 @@ var KOYOMI = (function() {
     function arrive() {
       if (!o.eligible()) return false;
       const t = today(), m = monthOf(t);
-      if (!B.months[m]) refresh();
+      if (!B.months[m]) refresh2();
       if (B.months[m]) {
         owed();
         return false;
@@ -338,7 +339,7 @@ var KOYOMI = (function() {
       return out;
     };
     const shelf = () => Object.keys(B.months).filter((m) => m < monthOf(today())).sort().reverse().map((m) => cardOf(B, m, "9999-12-31"));
-    return { arrive, stamp, catchUp, refresh, land, card, unseen, state, badge, gifts, shelf, settle, today, get welcome() {
+    return { arrive, stamp, catchUp, refresh: refresh2, land, card, unseen, state, badge, gifts, shelf, settle, today, get welcome() {
       return B.welcome;
     }, get book() {
       return B;
@@ -383,6 +384,7 @@ var KOYOMI = (function() {
     seed: Q.get("koyomi"),
     at: BENCH ? Q.get("koyomiat") : null,
     kept: BENCH && Q.get("koyomikept") === "1",
+    changed: () => window.ACCOUNT?.changed(),
     now: () => KS() ? KS().clock() : Date.now(),
     eligible,
     give: (n, x, y) => {
@@ -442,11 +444,14 @@ var KOYOMI = (function() {
     if (a && a.withHearts) a.withHearts(take);
     else take();
   }
-  if (!BENCH) window.addEventListener("storage", (e) => {
-    if (e.key !== KEY || !CORE.refresh()) return;
+  function refresh() {
+    if (!CORE.refresh()) return;
     if (window.CHANOMA && CHANOMA.restoreGifts) CHANOMA.restoreGifts(CORE);
     if (SH && SH.up) paint();
     told();
+  }
+  if (!BENCH) window.addEventListener("storage", (e) => {
+    if (e.key === KEY) refresh();
   });
   const BADGERS = [];
   const told = () => {
@@ -824,6 +829,7 @@ var KOYOMI = (function() {
     tick,
     paint,
     pins,
+    refresh,
     state: () => CORE.state(),
     badge: () => CORE.badge(),
     gifts: () => CORE.gifts(),

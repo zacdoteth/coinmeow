@@ -64,9 +64,11 @@ Guest play saves progress in your browser. Alerts run while CoinMeow is open. Op
 
 ### Optional account saves
 
-Pick the Google, X or email icon in **Get started** or on the **You** tab. The **You** tab shows your sign-in method and your profile when available. Tap **Save to account** to create a checkpoint. To recover on a second device, sign in with the same account and choose **Review restore**. Local play continues after sign-out. Save again after playing. This is a manual checkpoint.
+Choose Google, X or email in **Get started** or **You**. On the hosted app, hearts, stamps and gifts sync automatically. Look for **Saved** and use the same account on your next device. The game can retry offline changes when you reconnect. **Review save** means two histories could not be combined safely. Signing out keeps each player's local cache separate from guest play.
 
-[The account API](identity/cloud.mjs) verifies the Privy access token and stores the compressed checkpoint in [Privy custom metadata](https://docs.privy.io/user-management/users/custom-metadata). Backups that exceed the shared 1 KB metadata limit can still be downloaded as files. Older or conflicting updates are rejected. Write from one device at a time because simultaneous updates across server instances are not atomic.
+[The account API](identity/cloud.mjs) verifies the Privy access token. The first authenticated game request imports any old Privy backup into [PostgreSQL](identity/store.mjs). A conditional update checks the previous revision inside Postgres so a stale tab cannot overwrite another device. The database uses an opaque player ID and accepts a strictly validated game record. It receives no portfolio or wallet data. The points are for play only.
+
+Set a Neon Postgres `DATABASE_URL` in your server environment and run `node identity/migrate.mjs` once. Use a separate test database in development. Without this variable local builds retain manual Privy backups. File export remains available without a login.
 
 For local account testing, run `npm ci --prefix identity --ignore-scripts`. Put the app ID and secret from a separate development Privy project in the server's `.env`. Enable your preferred login methods and allow the local origin. The [sign-in UI](account.js) uses the [SDK adapter](identity/sdk.mjs) in the hosted browser build. No embedded wallet is created. Run `node --test identity/check.mjs` for an offline test with synthetic accounts, including a burst of 1,000 requests for sign-in options. Run `node tools/streamcheck.mjs` to test stream cleanup and backoff without a network connection.
 

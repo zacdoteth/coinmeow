@@ -4,6 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { createHash } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import passport from '../passport.js';
+import { gameStore } from './store.mjs';
 
 const FIELD = 'coinmeow_v1', MAX = 256 * 1024;
 const reply = (status, body) => ({ status, body });
@@ -55,7 +56,7 @@ async function read(req) {
   } catch { return null; }
 }
 
-export function createAccount({ appId, secret, request = fetch, keySet } = {}) {
+export function createAccount({ appId, secret, request = fetch, keySet, store, requireStore = false } = {}) {
   if (!/^[a-z0-9]{15,48}$/.test(appId) || !secret) return unavailable;
   const keys = keySet || createRemoteJWKSet(new URL('https://auth.privy.io/api/v1/apps/' + appId + '/jwks.json'));
   const headers = { 'privy-app-id': appId, authorization: 'Basic ' + Buffer.from(appId + ':' + secret).toString('base64') };
@@ -91,14 +92,27 @@ export function createAccount({ appId, secret, request = fetch, keySet } = {}) {
   }
   const pending = new Map();
   async function game(did, input) {
-    const path = 'users/' + did;
-    const user = await api(path);
-    if (user.id !== did) return unavailable();
-    const meta = user.custom_metadata || {};
-    const previous = Object.hasOwn(meta, FIELD) ? unpack(meta[FIELD]) : { revision: digest(did + ':empty'), file: null, at: null };
+    if (requireStore && !store) return unavailable();
+    const path = 'users/' + did, player = digest(appId + ':' + did);
+    let previous = store && await store.read(player);
+    let meta;
+    if (!previous) {
+      // Only ask Privy on first access. Never mistake a failed read for a new game.
+      const user = await api(path);
+      if (user.id !== did) return unavailable();
+      meta = user.custom_metadata || {};
+      previous = Object.hasOwn(meta, FIELD) ? unpack(meta[FIELD]) : { revision: digest(did + ':empty'), file: null, at: null };
+      if (store) previous = await store.seed(player, previous);
+    }
+    if (previous.file) validate(previous.file);
     if (!input) return reply(200, previous);
     if (input.revision !== previous.revision || !passport.continues(previous.file, input.file)) {
       return error(409, 'conflict');
+    }
+    if (store) {
+      // The database checks the revision again inside the UPDATE, across instances.
+      const saved = await store.write(player, input.revision, input.file);
+      return saved ? reply(200, saved) : error(409, 'conflict');
     }
     const value = pack(input.file, Date.now());
     if (Buffer.byteLength(JSON.stringify({ ...meta, [FIELD]: value })) > 1024) return error(413, 'full');
@@ -141,4 +155,8 @@ export function createAccount({ appId, secret, request = fetch, keySet } = {}) {
   };
 }
 
-export const account = createAccount({ appId: process.env.PRIVY_APP_ID, secret: process.env.PRIVY_APP_SECRET });
+export const account = createAccount({
+  appId: process.env.PRIVY_APP_ID, secret: process.env.PRIVY_APP_SECRET,
+  store: process.env.DATABASE_URL ? gameStore(process.env.DATABASE_URL) : null,
+  requireStore: process.env.VERCEL_ENV === 'production'
+});

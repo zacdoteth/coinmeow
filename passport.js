@@ -1,7 +1,7 @@
 var PASSPORT = (function() {
   "use strict";
   const CATS = ["bitcoin", "ethereum", "solana", "hyperliquid", "dogecoin", "bonk"];
-  const HEARTS = "folio.hearts.v1", MAX = 256 * 1024;
+  const HEARTS = globalThis.ACCOUNT?.gameKey?.("folio.hearts.v1") || "folio.hearts.v1", MAX = 256 * 1024;
   const invalid = "Choose a valid CoinMeow room file. Nothing changed.";
   const storage = "Couldn’t save on this device. Check browser storage and try again.";
   const conflict = "This room has progress missing from the file. Your room is unchanged.";
@@ -103,7 +103,7 @@ var PASSPORT = (function() {
       return false;
     }
   }
-  function commit(file, preview) {
+  function commit(file, preview, live = false) {
     check(!GLASS.BENCH, "Restore is unavailable in preview mode.");
     KOYOMI.core.refresh();
     const { local, limits } = plan(file);
@@ -137,7 +137,12 @@ var PASSPORT = (function() {
       }
       throw new Error(storage);
     }
-    location.reload();
+    if (!live) {
+      location.reload();
+      return;
+    }
+    window.__APP.readHearts();
+    KOYOMI.refresh();
   }
   function saved() {
     try {
@@ -151,8 +156,35 @@ var PASSPORT = (function() {
       return false;
     }
   }
+  function reconcile(remote2) {
+    KOYOMI.core.refresh();
+    check(saved(), storage);
+    const local = snapshot();
+    if (!remote2) return local;
+    validate(remote2);
+    let next = remote2;
+    if (remote2.day === local.day) {
+      const sum = (a) => a.reduce((x, y) => x + y, 0);
+      const limits = local.limits.map((n, i) => Math.max(n, remote2.limits[i]));
+      const hearts = Math.max(remote2.hearts - sum(remote2.limits), local.hearts - sum(local.limits)) + sum(limits);
+      const ahead = { ...local, hearts, limits };
+      next = continues(remote2, ahead) ? ahead : { ...remote2, hearts, limits };
+    } else if (continues(remote2, local)) next = local;
+    const preview = plan(validate(next));
+    if (!preview.same) commit(next, JSON.stringify(local), true);
+    const current = snapshot();
+    let same = false;
+    try {
+      same = plan(remote2).same;
+    } catch {
+    }
+    if (same && (current.day !== remote2.day || current.limits.every((n, i) => remote2.limits[i] === n))) return null;
+    check(continues(remote2, current), conflict);
+    return current;
+  }
   let remote;
   function backupLabel() {
+    if (window.ACCOUNT?.status) return ACCOUNT.status;
     if (remote === void 0) return "Check account save";
     if (remote) {
       try {
@@ -178,8 +210,9 @@ var PASSPORT = (function() {
       const ok = saved(), label = ok ? "On this device" : "Not saved";
       button.hidden = false;
       button.classList.toggle("rp-first", ok && !signed && !window.__APP.hearts.n);
-      button.firstChild.textContent = !ok ? label : offer ? "Sign in" : "Save game";
-      button.lastChild.style.display = ok && offer ? "none" : "";
+      const sync = signed && window.ACCOUNT?.status;
+      button.firstChild.textContent = !ok ? label : offer ? "Sign in" : sync || "Save game";
+      button.lastChild.style.display = ok && offer || sync ? "none" : "";
       button.classList.toggle("rp-wide-count", window.__APP.hearts.n >= 1e3);
       button.setAttribute("aria-label", button.firstChild.textContent + ". " + label + ". Back up or restore");
       button.classList.toggle("rp-warning", !ok);
@@ -190,6 +223,7 @@ var PASSPORT = (function() {
       }
     }
     if (window.ACCOUNT) {
+      window.addEventListener("coinmeow:sync", update);
       ACCOUNT.onChange((member, reset) => {
         signed = !!member;
         if (reset) remote = void 0;
@@ -323,6 +357,7 @@ var PASSPORT = (function() {
             preview: render,
             showAccount,
             tools,
+            summary,
             done: back
           },
           () => s.up && revision === id
@@ -398,5 +433,5 @@ var PASSPORT = (function() {
     return s;
   }
   if (typeof module !== "undefined" && module.exports) module.exports = { readFile, snapshot, plan, commit, saved, validate, continues };
-  return { open };
+  return { open, reconcile };
 })();
