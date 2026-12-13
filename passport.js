@@ -17,9 +17,9 @@ var PASSPORT = (function() {
   const iso = (d) => typeof d === "string" && /^20\d\d-\d\d-\d\d$/.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d;
   const today = () => KOYOMI.dayKey(Date.now());
   const petDay = (d) => d.split("-").map(Number).join("-");
-  function validate(file) {
+  function validate(file, limit = KOYOMI.dayKey(Date.now() + 864e5)) {
     check(fields(file, ["format", "version", "hearts", "day", "limits", "calendar"]) && file.format === "CoinMeow" && file.version === 1 && uint(file.hearts, 1e7));
-    check(iso(file.day) && file.day <= KOYOMI.dayKey(Date.now() + 864e5) && Array.isArray(file.limits) && file.limits.length === CATS.length && file.limits.every((n) => uint(n, 3)) && file.limits.reduce((a, b) => a + b, 0) <= file.hearts);
+    check(iso(file.day) && file.day <= limit && Array.isArray(file.limits) && file.limits.length === CATS.length && file.limits.every((n) => uint(n, 3)) && file.limits.reduce((a, b) => a + b, 0) <= file.hearts);
     const book = file.calendar;
     check(fields(book, ["v", "months", "owe", "welcome"]) && book.v === 1 && book.owe === 0 && ["first", "given", "owed", "had"].includes(book.welcome) && object(book.months));
     const months = Object.entries(book.months);
@@ -75,19 +75,33 @@ var PASSPORT = (function() {
       setTimeout(() => URL.revokeObjectURL(a.href), 3e4);
     }
   }
-  function plan(file) {
-    const local = snapshot();
+  function compare(local, file, firstDay) {
     check(file.hearts >= local.hearts, conflict);
     const cards = Object.entries(local.calendar.months);
     for (const [month, c] of cards) {
-      if (cards.length === 1 && c.first === KOYOMI.core.today() && c.welcome === c.first && c.stamped.length === 1 && !c.seen.length) continue;
+      if (cards.length === 1 && c.first === firstDay && c.welcome === c.first && c.stamped.length === 1 && !c.seen.length) continue;
       const r = file.calendar.months[month];
       check(r && r.first === c.first && r.welcome === c.welcome && r.prize >= c.prize && r.cup >= c.cup && ["stamped", "seen", "gifts", "kept"].every((k) => covers(r[k], c[k])), conflict);
     }
     const limits = local.limits.map((n, i) => Math.max(n, file.day === local.day ? file.limits[i] : 0));
     check(limits.reduce((a, b) => a + b, 0) <= file.hearts, conflict);
-    const same = local.hearts === file.hearts && limits.every((n, i) => n === local.limits[i]) && JSON.stringify(file.calendar) === JSON.stringify(local.calendar);
+    const same = local.hearts === file.hearts && limits.every((n, i) => n === local.limits[i]) && local.calendar.welcome === file.calendar.welcome && cards.length === Object.keys(file.calendar.months).length && cards.every(([month, c]) => {
+      const r = file.calendar.months[month];
+      return r && r.first === c.first && r.welcome === c.welcome && r.prize === c.prize && r.cup === c.cup && ["stamped", "seen", "gifts", "kept"].every((k) => r[k].length === c[k].length && covers(r[k], c[k]));
+    });
     return { local, limits, same };
+  }
+  function plan(file) {
+    return compare(snapshot(), file, KOYOMI.core.today());
+  }
+  function continues(previous, next) {
+    if (!previous) return true;
+    try {
+      compare(previous, next);
+      return previous.day < next.day || previous.day === next.day && previous.limits.every((n, i) => n <= next.limits[i]);
+    } catch (_) {
+      return false;
+    }
   }
   function commit(file, preview) {
     check(!GLASS.BENCH, "Restore is unavailable in preview mode.");
@@ -186,6 +200,7 @@ var PASSPORT = (function() {
       <h2 tabindex="-1"></h2></div>
       <p class="rp-copy"></p>
       <div class="rp-stats"></div>
+      <div class="ac-cloud" hidden></div>
       <p class="rp-note" role="status"></p>
       <input type="file" hidden accept=".json,application/json" aria-label="CoinMeow game backup (.json)">`;
     s.foot.hidden = false;
@@ -195,7 +210,7 @@ var PASSPORT = (function() {
       </div>`;
     const find = (q) => s.el.querySelector(q);
     const title = find("h2"), note = find(".rp-note"), stats = find(".rp-stats");
-    const main = find(".rp-main"), alt = find(".rp-alt"), picker = find("input");
+    const main = find(".rp-main"), alt = find(".rp-alt"), picker = find("input"), host = find(".ac-cloud");
     let pending, reviewing, back, revision = 0;
     const summary = (data) => {
       const cards = Object.values(data.calendar.months);
@@ -241,6 +256,19 @@ var PASSPORT = (function() {
         if (!file) stats.hidden = true;
         note.textContent = e.message === conflict ? conflict : "Couldn’t read your progress. Try reopening the room.";
       }
+      host.hidden = true;
+      host.replaceChildren();
+      s.el.classList.remove("with-cloud");
+      if (!file && !message && window.ACCOUNT && !GLASS.BENCH) {
+        const id = revision;
+        ACCOUNT.mount(
+          host,
+          { validate, plan, saved, snapshot, continues, preview: render },
+          () => s.up && revision === id
+        ).catch(() => {
+          if (revision === id) host.hidden = true;
+        });
+      }
       s.body.scrollTop = 0;
       if (s.up) title.focus({ preventScroll: true });
     }
@@ -253,6 +281,7 @@ var PASSPORT = (function() {
     s.onclose = () => {
       revision++;
       pending = null;
+      host.replaceChildren();
     };
     find(".rp-back").onclick = () => back();
     alt.onclick = () => {
@@ -295,6 +324,6 @@ var PASSPORT = (function() {
     };
     return s;
   }
-  if (typeof module !== "undefined" && module.exports) module.exports = { readFile, snapshot, plan, commit, saved };
+  if (typeof module !== "undefined" && module.exports) module.exports = { readFile, snapshot, plan, commit, saved, validate, continues };
   return { open };
 })();

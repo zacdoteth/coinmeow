@@ -981,7 +981,7 @@ function send(res, status, text) {
 }
 function json(res, status, body, keep) {
   let s = JSON.stringify(body);
-  if (KEY && s.includes(KEY)) {
+  if ((KEY && s.includes(KEY)) || (process.env.PRIVY_APP_SECRET && s.includes(process.env.PRIVY_APP_SECRET))) {
     status = 500;
     s = JSON.stringify({ ok: false, error: "answer withheld" });
     keep = null;
@@ -992,6 +992,14 @@ function json(res, status, body, keep) {
 export async function handler(req, res) {
   const url = new URL(req.url, "http://folio.local");
   const q = url.searchParams;
+  if (url.pathname === '/api/account' || url.pathname === '/api/game') {
+    if (!process.env.PRIVY_APP_ID || !process.env.PRIVY_APP_SECRET) return json(res, 503, { active: false });
+    try {
+      const { account } = await import('./identity/cloud.mjs');
+      const response = await account(req, url);
+      return json(res, response.status, response.body);
+    } catch { return json(res, 503, { error: 'unavailable' }); }
+  }
   if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "GET only");
   try {
     switch (url.pathname) {

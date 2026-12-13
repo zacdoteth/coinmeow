@@ -1,7 +1,7 @@
 // The browser loads the released CoinMeow client. This adapter only reads
 // static resources from the app origin. It never passes browser queries,
 // request headers, cookies or the local API key to that origin.
-const asset = /^\/(?:index\.html|manifest\.webmanifest|cm-[a-f0-9]+\.(?:css|js)|(?:brand|icons|toys|fonts|oto)\/[a-zA-Z0-9_@-]+\.(?:json|svg|webp|png|woff2|m4a))$/;
+const asset = /^\/(?:index\.html|account-sdk\.js|manifest\.webmanifest|cm-[a-f0-9]+\.(?:css|js)|(?:brand|icons|toys|fonts|oto)\/[a-zA-Z0-9_@-]+\.(?:json|svg|webp|png|woff2|m4a))$/;
 
 export async function ui(path, res) {
   if (path !== '/' && !asset.test(path)) {

@@ -22,7 +22,7 @@ SOL, weekly Pulse and WIF Papers captured on 13 December 2026. Powered by [Coing
 
 ## Run locally
 
-This Consumer Apps repository includes the market server, network and wallet adapters, market interpretation, Pulse, calendar, room backup and offline tests. The [local adapter](ui.mjs) loads the released browser client and assets from **coinmeow.app**. The 3D renderer, game art sources and studio build tools are maintained separately. The local server runs the API code in this repository. The browser runs the hosted client build, so local edits to the included browser modules can be tested with the checks below.
+This Consumer Apps repository includes the market server, network and wallet adapters, market interpretation, Pulse, calendar, room backup, optional sign-in and offline tests. The [local adapter](ui.mjs) loads the released browser client and assets from **coinmeow.app**. The 3D renderer, game art sources and studio build tools are maintained separately. The local server runs the API code in this repository. The browser runs the hosted client build, so local edits to the included browser modules can be tested with the checks below.
 
 Use Node.js 22.4 or newer, an internet connection, a browser with WebGL 2 and a paid [CoinGecko API key](https://www.coingecko.com/en/api) with access to the endpoints you want to use. No package installation is required.
 
@@ -60,7 +60,15 @@ CoinMeow is a standalone ZCADE app. We adapted our studio’s WebGL renderer, ca
 
 ## What stays on this device
 
-The app stores watchlists, manual entries, alerts and room progress in the browser. Alerts run while CoinMeow is open. Open **Save game** in the room or **Wallet → Game backup**. Choose **Save .json** to carry hearts, daily stamps and rewards between browsers. The [backup](passport.js) excludes wallet addresses, watchlists, balances, transaction records and alerts. There is no cloud account or automatic cross-device sync.
+Guest play saves progress in your browser. Alerts run while CoinMeow is open. Open **Save game** in the room or **Wallet → Game backup** to take hearts, stamps and rewards to another device. You can download a file and review it before restoring. The [game backup](passport.js) excludes wallet addresses, watchlists, balances, trades and alerts.
+
+### Optional account saves
+
+Sign in with one of the methods offered in **Save game**, then tap **Save to account**. To recover on a second device, sign in with the same account and choose **Review restore**. Local play continues after sign-out. Save again after playing. This is a manual checkpoint.
+
+[The account API](identity/cloud.mjs) verifies the Privy access token and stores the compressed checkpoint in [Privy custom metadata](https://docs.privy.io/user-management/users/custom-metadata). Backups that exceed the shared 1 KB metadata limit can still be downloaded as files. Older or conflicting updates are rejected. Write from one device at a time because simultaneous updates across server instances are not atomic.
+
+For local account testing, run `npm ci --prefix identity --ignore-scripts`. Put the app ID and secret from a separate development Privy project in the server's `.env`. Enable your preferred login methods and allow the local origin. The [sign-in UI](account.js) uses the [SDK adapter](identity/sdk.mjs) in the hosted browser build. No embedded wallet is created. Run `node --test identity/check.mjs` for an offline test with synthetic accounts.
 
 ## Offline checks
 
