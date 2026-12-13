@@ -1,0 +1,75 @@
+# CoinMeow
+
+**A portfolio you can pet.** [Open CoinMeow](https://coinmeow.app/) in a phone or desktop browser. No account, wallet, or API key required to play.
+
+Did SOL fall on its own, or did everything fall together? Each coin you follow becomes a cat. Its posture reflects its day, and its tail traces the week. Tap the cat for the numbers, then open Pulse to compare the rest of your list.
+
+<p align="center">
+  <a href="readme/solana.jpg"><img src="readme/solana.jpg" width="32%" alt="SOL closes its eyes above its one-day chart"></a>
+  <a href="readme/pulse.jpg"><img src="readme/pulse.jpg" width="32%" alt="Pulse compares SOL, ETH and BTC over seven days"></a>
+  <a href="readme/papers.jpg"><img src="readme/papers.jpg" width="32%" alt="WIF Papers shows holder concentration and liquidity"></a>
+</p>
+
+SOL, weekly Pulse and WIF Papers captured on 13 December 2026. Powered by [Coingecko API](https://www.coingecko.com/en/api) and [GeckoTerminal](https://www.geckoterminal.com/).
+
+## A minute in the room
+
+1. Tap SOL and hold a finger on its cat. Drag across the chart to inspect a price at a specific time.
+2. Open **Pulse** and switch between **24h**, **7d** and **30d**. Compare the movers with BTC, then tap a row to see the underlying chart.
+3. In **Search**, type `wif`. Open the Solana token and look at **Papers**. Check the share held by the ten largest wallets, mint permissions and available liquidity. A missing check means the source didn't answer it.
+4. Tap **Watch** to follow a price. To take a coin off the list, swipe left, then tap **Remove**. A connected wallet offers **Hide**, which affects only the display.
+5. Pet a cat to earn hearts and fill the room with toys. Hearts are game points. CoinMeow has no token.
+
+## Run locally
+
+This Consumer Apps repository includes the market server, network and wallet adapters, market interpretation, Pulse, calendar, room backup and offline tests. The [local adapter](ui.mjs) loads the released browser client and assets from **coinmeow.app**. The 3D renderer, game art sources and studio build tools are maintained separately. The local server runs the API code in this repository. The browser runs the hosted client build, so local edits to the included browser modules can be tested with the checks below.
+
+Use Node.js 22.4 or newer, an internet connection, a browser with WebGL 2 and a paid [CoinGecko API key](https://www.coingecko.com/en/api) with access to the endpoints you want to use. No package installation is required.
+
+```sh
+git clone https://github.com/zacdoteth/coinmeow.git
+cd coinmeow
+cp .env.example .env
+```
+
+Set `COINGECKO_API_KEY` in the local `.env` file, keep it out of Git, then run
+
+```sh
+node --env-file=.env server.mjs
+```
+
+Open [127.0.0.1:8790](http://127.0.0.1:8790/). The server listens on loopback and uses your key for market requests. [Health](http://127.0.0.1:8790/api/health) checks the provider connection. The [live app](https://coinmeow.app/) is available without local setup.
+
+## How CoinGecko API is used
+
+- [The server](server.mjs) requests quotes through [yamori.mjs](yamori.mjs), which caches requests and keeps the API key out of the browser. `/coins/markets` supplies the daily move that shapes [each cat’s pose](ketto.js), the seven-day prices drawn as its tail and the returns used by [Pulse](nikki.js).
+- Pulse compares **24h, 7d or 30d** returns with Bitcoin where available. Any balance change here uses today’s quantities over the selected period. Purchases and sales during that period can make actual gains differ.
+- `/coins/{id}/market_chart` and on-chain price candles supply the charts. [The stream relay](nagare.mjs) passes price updates and supported Solana pool trades to the browser. Quotes also refresh by polling.
+
+## How Solana is used
+
+**Check a token without a wallet.** Search by name or paste a Solana mint address. Under `/onchain/networks/solana`, `tokens/{mint}/info` and `tokens/{mint}` supply available holder, mint, freeze and liquidity facts. Tap a Papers row for its source. A visiting cat comes from `trending_pools`. Open its Papers before deciding whether to follow it.
+
+**Follow a public address.** On the live app, **Add Wallet** accepts a public Solana address. The server sends it to CoinGecko’s `/onchain/wallets/{address}/balances` and `/pnl` endpoints for holdings and available cost data. **Wallet → Manage cats** controls which holdings appear in Coins and Pulse. Wallet can show a larger provider total. Tracking is read-only. Watching a coin or recording an entry locally never places an order.
+
+Ethereum addresses also use CoinGecko. Bitcoin tracking uses [Blockstream Esplora](https://github.com/Blockstream/esplora/blob/master/API.md) for the confirmed balance of one address and CoinGecko for prices.
+
+## What we built since 1 December 2026
+
+CoinMeow is a standalone ZCADE app. We adapted our studio’s WebGL renderer, cat models and wallet connector from the December arcade work. Starting **9 December**, we built the portfolio server, watchlist, interactive room, Solana token checks, alerts, daily gifts and Pulse. CoinMeow runs independently of the arcade.
+
+## What stays on this device
+
+The app stores watchlists, manual entries, alerts and room progress in the browser. Alerts run while CoinMeow is open. Use **Wallet → Back up or restore room** to carry hearts, daily stamps and rewards between browsers. The [backup](passport.js) excludes wallet addresses, watchlists, balances, transaction records and alerts. There is no cloud account or automatic cross-device sync.
+
+## Offline checks
+
+These checks cover market calculations, wallet routing, missing data, daily rewards and restore behavior. They require neither a network connection nor an API key.
+
+```sh
+node tools/basketcheck.mjs
+node tools/networkscheck.mjs
+node tools/nikkicheck.mjs
+node tools/koyomicheck.mjs
+node --test tools/passportcheck.mjs
+```
