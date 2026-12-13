@@ -50,7 +50,7 @@ Open [127.0.0.1:8790](http://127.0.0.1:8790/). The server listens on loopback an
 
 **Check a token without a wallet.** Search by name or paste a Solana mint address. Under `/onchain/networks/solana`, `tokens/{mint}/info` and `tokens/{mint}` supply available holder, mint, freeze and liquidity facts. Tap a Papers row for its source. A visiting cat comes from `trending_pools`. Open its Papers before deciding whether to follow it.
 
-**Follow a public address.** On the live app, **Add Wallet** accepts a public Solana address. The server sends it to CoinGecko’s `/onchain/wallets/{address}/balances` and `/pnl` endpoints for holdings and available cost data. **Wallet → Manage cats** controls which holdings appear in Coins and Pulse. Wallet can show a larger provider total. Tracking is read-only. Watching a coin or recording an entry locally never places an order.
+**Follow a public address.** Open **Get started** and paste a public Solana address, or connect Phantom. You can also tap **Choose coins** to start without a wallet. The server sends it to CoinGecko’s `/onchain/wallets/{address}/balances` and `/pnl` endpoints for holdings and available cost data. **Wallet → Manage cats** controls which holdings appear in Coins and Pulse. Wallet can show a larger provider total. Tracking is read-only. Watching a coin or recording an entry locally never places an order.
 
 Ethereum addresses also use CoinGecko. Bitcoin tracking uses [Blockstream Esplora](https://github.com/Blockstream/esplora/blob/master/API.md) for the confirmed balance of one address and CoinGecko for prices.
 
@@ -60,7 +60,7 @@ CoinMeow is a standalone ZCADE app. We adapted our studio’s WebGL renderer, ca
 
 ## What stays on this device
 
-The app stores watchlists, manual entries, alerts and room progress in the browser. Alerts run while CoinMeow is open. Use **Wallet → Back up or restore room** to carry hearts, daily stamps and rewards between browsers. The [backup](passport.js) excludes wallet addresses, watchlists, balances, transaction records and alerts. There is no cloud account or automatic cross-device sync.
+The app stores watchlists, manual entries, alerts and room progress in the browser. Alerts run while CoinMeow is open. Open **Save game** in the room or **Wallet → Game backup**. Choose **Save .json** to carry hearts, daily stamps and rewards between browsers. The [backup](passport.js) excludes wallet addresses, watchlists, balances, transaction records and alerts. There is no cloud account or automatic cross-device sync.
 
 ## Offline checks
 

@@ -150,9 +150,9 @@ var PASSPORT = (function() {
     function update() {
       const ok = saved(), label = ok ? "On this device" : "Not saved";
       button.hidden = false;
-      button.firstChild.textContent = label;
+      button.firstChild.textContent = ok ? "Save game" : label;
       button.classList.toggle("rp-wide-count", window.__APP.hearts.n >= 1e3);
-      button.setAttribute("aria-label", "Room progress. " + label + ". Back up or restore");
+      button.setAttribute("aria-label", "Save game. " + label + ". Back up or restore");
       button.classList.toggle("rp-warning", !ok);
       const row = document.querySelector(".room-carry");
       if (row) {
@@ -172,13 +172,13 @@ var PASSPORT = (function() {
   }
   if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", mount);
   let sheet;
-  function open(back) {
+  function open(back, backLabel) {
     if (!sheet) sheet = build();
-    sheet.reset(back);
+    sheet.reset(back, backLabel);
     sheet.open();
   }
   function build() {
-    const s = GLASS.sheet("passport", "Carry your room", { fit: true });
+    const s = GLASS.sheet("passport", "Game backup", { fit: true });
     s.el.classList.add("passport");
     s.head.insertAdjacentHTML("beforeend", '<button class="rp-back k-press" type="button">Wallet</button>');
     s.body.innerHTML = `
@@ -187,7 +187,7 @@ var PASSPORT = (function() {
       <p class="rp-copy"></p>
       <div class="rp-stats"></div>
       <p class="rp-note" role="status"></p>
-      <input type="file" hidden accept=".json,application/json" aria-label="Room file">`;
+      <input type="file" hidden accept=".json,application/json" aria-label="CoinMeow game backup (.json)">`;
     s.foot.hidden = false;
     s.foot.innerHTML = `<div class="rp-actions">
         <button type="button" class="rp-main k-press"></button>
@@ -211,14 +211,14 @@ var PASSPORT = (function() {
       pending = null;
       reviewing = !!file;
       main.disabled = false;
-      title.textContent = file ? "Restore this room?" : "Carry your room";
+      title.textContent = file ? "Restore this room?" : "Game backup";
       find(".rp-parcel").src = "toys/" + (file ? "bundle-open" : "bundle-sky") + "@3x.png";
       const localSave = saved();
       find(".rp-copy").classList.toggle("rp-warning", !localSave);
-      find(".rp-copy").textContent = !localSave ? "Progress may be lost when you leave. Back up now." : file ? "Room file from " + (new Date(file.day + "T12:00")).toLocaleDateString(void 0, { month: "short", day: "numeric", year: "numeric" }) : "Your room stays in this browser when you switch wallets.";
-      main.textContent = file ? "Confirm restore" : "Save room";
+      find(".rp-copy").textContent = !localSave ? "Progress may be lost when you leave. Back up now." : file ? "Game backup from " + (new Date(file.day + "T12:00")).toLocaleDateString(void 0, { month: "short", day: "numeric", year: "numeric" }) : "Your game saves in this browser.";
+      main.textContent = file ? "Confirm restore" : "Save .json";
       alt.textContent = file ? "Cancel" : "Restore";
-      note.textContent = message || "Save a file for your next device. It contains game progress only.";
+      note.textContent = message || "Move progress with a .json file. Wallets, balances and trades stay here.";
       stats.hidden = false;
       try {
         const data = file || snapshot();
@@ -244,9 +244,9 @@ var PASSPORT = (function() {
       s.body.scrollTop = 0;
       if (s.up) title.focus({ preventScroll: true });
     }
-    s.reset = (returnToWallet) => {
+    s.reset = (returnToWallet, backLabel) => {
       back = returnToWallet || (() => s.close());
-      find(".rp-back").textContent = returnToWallet ? "Wallet" : "Room";
+      find(".rp-back").textContent = backLabel || (returnToWallet ? "Wallet" : "Room");
       render();
     };
     s.back = () => reviewing ? render() : back();
