@@ -2,18 +2,15 @@
 
 **A portfolio you can pet.** [Open CoinMeow](https://coinmeow.app/) in a phone or desktop browser. No account, wallet, or API key required to play.
 
-**SOL is asleep. Is the whole market tired?** Each coin you follow becomes a cat. Its posture reflects its day, and its tail traces the week. Tap the cat for the numbers, then open **Pulse** to see whether the rest of your list moved with it.
-
-**New in Worlds** · Take SOL to Snowbell Peak. Pet your cat under the northern lights, tap the price to switch cats, then move your whole watchlist to Coral Cove. All eight worlds are free.
+Did SOL fall on its own, or did everything fall together? Each coin you follow becomes a cat. Its posture reflects its day, and its tail traces the week. Tap the cat for the numbers, then open Pulse to compare the rest of your list.
 
 <p align="center">
-  <a href="readme/solana.jpg"><img src="readme/solana.jpg" width="24%" alt="SOL closes its eyes above its one-day chart"></a>
-  <a href="readme/pulse.jpg"><img src="readme/pulse.jpg" width="24%" alt="Pulse compares SOL, ETH and BTC over seven days"></a>
-  <a href="readme/papers.jpg"><img src="readme/papers.jpg" width="24%" alt="WIF Papers shows holder concentration and liquidity"></a>
-  <a href="readme/worlds.jpg"><img src="readme/worlds.jpg" width="24%" alt="SOL at Snowbell Peak with its price, daily move, weekly line and the Worlds picker"></a>
+  <a href="readme/solana.jpg"><img src="readme/solana.jpg" width="32%" alt="SOL closes its eyes above its one-day chart"></a>
+  <a href="readme/pulse.jpg"><img src="readme/pulse.jpg" width="32%" alt="Pulse compares SOL, ETH and BTC over seven days"></a>
+  <a href="readme/papers.jpg"><img src="readme/papers.jpg" width="32%" alt="WIF Papers shows holder concentration and liquidity"></a>
 </p>
 
-Captured in CoinMeow on 13 December 2026 (SOL, Pulse and WIF Papers) and 14 December (Worlds). Powered by [Coingecko API](https://www.coingecko.com/en/api) and [GeckoTerminal](https://www.geckoterminal.com/).
+SOL, weekly Pulse and WIF Papers captured on 13 December 2026. Powered by [Coingecko API](https://www.coingecko.com/en/api) and [GeckoTerminal](https://www.geckoterminal.com/).
 
 ## A minute in the room
 
@@ -22,7 +19,6 @@ Captured in CoinMeow on 13 December 2026 (SOL, Pulse and WIF Papers) and 14 Dece
 3. In **Search**, type `wif`. Open the Solana token and look at **Papers**. Check the share held by the ten largest wallets, mint permissions and available liquidity. A missing check means the source didn't answer it.
 4. Tap **Watch** to follow a price. To take a coin off the list, swipe left, then tap **Remove**. A connected wallet offers **Hide**, which affects only the display.
 5. Pet a cat to earn hearts and fill the room with toys. Hearts are game points. CoinMeow has no token.
-6. Tap **Worlds** under **Treat**. Swipe through the scenes and try **Open pearl** in Coral Cove. Tap the camera to make a postcard with the coin’s quote. It leaves out balances and account details. **Use Coral Cove** moves your room, **×** cancels the preview and **Home** takes you back indoors.
 
 ## Run locally
 
@@ -47,7 +43,6 @@ Open [127.0.0.1:8790](http://127.0.0.1:8790/). The server listens on loopback an
 ## How CoinGecko API is used
 
 - [The server](server.mjs) requests quotes through [yamori.mjs](yamori.mjs), which caches requests and keeps the API key out of the browser. `/coins/markets` supplies the daily move that shapes [each cat’s pose](ketto.js), the seven-day prices drawn as its tail and the returns used by [Pulse](nikki.js).
-- Worlds reuses the price, 24-hour move and available seven-day history for the selected cat. Exploring a different scene uses the same market feed.
 - Pulse compares **24h, 7d or 30d** returns with Bitcoin where available. Any balance change here uses today’s quantities over the selected period. Purchases and sales during that period can make actual gains differ.
 - `/coins/{id}/market_chart` and on-chain price candles supply the charts. [The stream relay](nagare.mjs) passes price updates and supported Solana pool trades to the browser. Quotes also refresh by polling.
 
@@ -62,8 +57,6 @@ Ethereum addresses also use CoinGecko. Bitcoin tracking uses [Blockstream Esplor
 ## What we built since 1 December 2026
 
 CoinMeow is a standalone ZCADE app. We adapted our studio’s WebGL renderer, cat models and wallet connector from the December arcade work. Starting **9 December**, we built the portfolio server, watchlist, interactive room, Solana token checks, alerts, daily gifts and Pulse. CoinMeow runs independently of the arcade.
-
-On **14 December** we released Worlds. The eight scenes share the player’s existing cats, coin quotes and heart progress. The scene choice stays on this device. The browser loads the extra scenery when you visit a world or return to a saved one.
 
 ## What stays on this device
 
